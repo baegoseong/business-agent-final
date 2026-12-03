@@ -2,5 +2,5 @@ REQUIREMENTS.md와 PLAN.md를 읽어.
 tests/에 테스트만 쓰고 다른 것은 만들지 마. 앱은 만들지 마.
 기대 결과는 모두 REQUIREMENTS.md에서 가져오고, 코드를 실행해서 얻지 마.
 테스트는 API 키와 인터넷 없이 돌아야 해.
-tests/에 사람이 직접 쓴 일기가 이미 있으면 내용을 고치지 마.
+tests/fixtures/extraction_cases.json에 이미 있는 10편은 고치지 마. 같은 형식으로 10편을 더해 20편을 만들고, 더한 일기의 source는 "AI 작성"으로 적어.
 그다음 테스트를 한 번 실행해서 실패하는 것을 보여 줘.

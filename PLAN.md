@@ -101,9 +101,9 @@
 - [자동] 모든 `reaction`에 `pose`(POSES 중), `expression`(EXPRESSIONS 중), `speech`(1~30자)가 있다.
 - [사람] 펫 방의 자세·표정·말풍선이 `reaction` 값과 일치해 보인다.
 
-**15.** 자세는 행동 6가지를 만들고, 기타는 기본 자세다.
-- [자동] `pose_of`는 폰 보기·눕기·자기·먹기·공부·산책·운동·사람 만나기를 각자 자기 이름으로, "기타"와 `None`을 "기본"으로 바꾼다. POSES 7개는 모두 다르다.
-- [사람] 펫 방 `?preview=1`에서 7자세와 7표정이 서로 다르게 보인다.
+**15.** 자세는 행동 7가지를 만들고, 기타는 기본 자세다.
+- [자동] `pose_of`는 폰 보기·눕기·자기·먹기·공부·산책·운동·사람 만나기·쇼핑을 각자 자기 이름으로, "기타"와 `None`을 "기본"으로 바꾼다. POSES 8개는 모두 다르다.
+- [사람] 펫 방 `?preview=1`에서 8자세와 7표정이 서로 다르게 보인다.
 
 **16.** 펫이 아는 나에는 패턴과 그 근거 일기가 보인다.
 - [자동] `known_patterns()`가 패턴마다 `situation, action, days, evidence[{id, date, diary, emotion}]`를 준다. 패턴이 없으면 `[]`다.
@@ -162,7 +162,7 @@
 | `pet/env.py` | `load_env` | 18 |
 | `pet/evaluation.py` | `score_extraction`, `run_pets` | 21·23 |
 | `evaluate_ai.py` | 실제 AI로 21·23번을 재는 명령(`extraction`, `pets`) | 21·23 |
-| `web/index.html`, `web/app.js`, `web/style.css` | 세 화면, SVG 펫(7자세×7표정), `?preview=1` 미리보기 | 13–16·20 |
+| `web/index.html`, `web/app.js`, `web/style.css` | 세 화면, SVG 펫(8자세×7표정), `?preview=1` 미리보기 | 13–16·20 |
 | `.gitignore` | 수정: `data/`, `__pycache__/` 추가(`.env`는 이미 있음) | 19 |
 | `.env.example` | 새 파일: `OPENROUTER_API_KEY=`와 `OPENROUTER_MODEL=`만 적은 견본(값 없음, 모델 이름은 openrouter.ai/models에서 골라 적는다는 안내 주석) | 18 |
 | `tests/__init__.py` | 빈 파일 | |
@@ -212,7 +212,7 @@
  "question": None | {"kind": "emotion" | "reason" | "prediction", "text": "...", "record_id": "r7",
                      "situation": "과제", "action": "공부", "planned_record_id": "r5"},
  "evidence_ids": ["r1", "r4", "r9"]}
-# pose ∈ POSES = 행동 6가지 + "기본", expression ∈ EXPRESSIONS = 감정 6가지 + "기본"
+# pose ∈ POSES = 행동 7가지 + "기본", expression ∈ EXPRESSIONS = 감정 6가지 + "기본"
 # speech·question.text는 1~30자
 
 # 결정(Decision)
@@ -226,12 +226,12 @@ SITUATIONS = ["발표·시험", "과제", "일·알바", "인간관계", "휴식
 GOOD_EMOTIONS = ["기쁨", "편안"]
 BAD_EMOTIONS = ["불안", "우울", "짜증", "피곤"]
 EMOTIONS = GOOD_EMOTIONS + BAD_EMOTIONS
-ACTIONS = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "기타"]
+ACTIONS = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "기타"]
 TIME_SLOTS = ["아침", "낮", "저녁", "밤"]
 CHOICES = ["따라 하기", "예측하기", "되묻기", "비교하기", "먼저 해 보이기", "가만히 있기"]
 FALLBACK_ORDER = ["되묻기", "예측하기", "먼저 해 보이기", "따라 하기", "비교하기"]
 PATTERN_MIN_DAYS = 3
-POSES = ACTIONS[:6] + ["기본"]
+POSES = ACTIONS[:7] + ["기본"]
 EXPRESSIONS = EMOTIONS + ["기본"]
 AI_NOTICE = "AI를 쓰는 동안 일기 내용이 외부 서비스(OpenRouter와 그 뒤의 모델 제공사)로 전송됩니다."
 ```

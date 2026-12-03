@@ -1,0 +1,52 @@
+[
+  {
+    "diary": "전공 발표를 준비했는데 망한 것 같아서 기분이 바닥인 채로 새벽까지 휴대폰 영상만 넘겨 봤다.",
+    "expected": {"situation": "발표·시험", "emotion": "우울", "action": "폰 보기"},
+    "source": "사용자 작성"
+  },
+  {
+    "diary": "내일 시험 생각에 가슴이 계속 쿵쾅거렸다. 도서관이 문 닫을 때까지 요약 노트를 외웠다.",
+    "expected": {"situation": "발표·시험", "emotion": "불안", "action": "공부"},
+    "source": "AI 작성, 사용자 검토"
+  },
+  {
+    "diary": "조별 과제에서 남의 몫까지 떠안게 돼서 화가 났다. 편의점에서 이것저것 사 와 한꺼번에 먹어 치웠다.",
+    "expected": {"situation": "과제", "emotion": "짜증", "action": "먹기"},
+    "source": "AI 작성, 사용자 검토"
+  },
+  {
+    "diary": "밤새 쓴 보고서를 겨우 냈더니 눈꺼풀이 천근만근이었다. 씻지도 못하고 그대로 잠들었다.",
+    "expected": {"situation": "과제", "emotion": "피곤", "action": "눕기·자기"},
+    "source": "AI 작성, 사용자 검토"
+  },
+  {
+    "diary": "알바하는 카페에서 손님이 주문을 계속 바꿔 속에서 열이 받았다. 퇴근하고 강변을 한참 뛰었다.",
+    "expected": {"situation": "일·알바", "emotion": "짜증", "action": "산책·운동"},
+    "source": "AI 작성, 사용자 검토"
+  },
+  {
+    "diary": "알바 사장님이 일 잘한다고 보너스를 줘서 끝나고 혼자 쇼핑을 했다.",
+    "expected": {"situation": "일·알바", "emotion": "기쁨", "action": "쇼핑"},
+    "source": "사용자 작성"
+  },
+  {
+    "diary": "여자친구랑 싸우고 기분이 안좋아서 혼자만의 시간을 가졌다.",
+    "expected": {"situation": "인간관계", "emotion": "우울", "action": "기타"},
+    "source": "사용자 작성"
+  },
+  {
+    "diary": "오랜만에 고향 친구를 만나 저녁 내내 웃었다. 헤어질 때까지 시간 가는 줄 몰랐다.",
+    "expected": {"situation": "인간관계", "emotion": "기쁨", "action": "사람 만나기"},
+    "source": "AI 작성, 사용자 검토"
+  },
+  {
+    "diary": "약속 없는 일요일에 쉬면서 동네를 천천히 걸었다. 마음이 잔잔해졌다.",
+    "expected": {"situation": "휴식", "emotion": "편안", "action": "산책·운동"},
+    "source": "AI 작성, 사용자 검토"
+  },
+  {
+    "diary": "쉬는 날인데 너무 무기력해서 운동을 다녀왔더니 생기가 도는 하루였다.",
+    "expected": {"situation": "휴식", "emotion": "기쁨", "action": "산책·운동"},
+    "source": "사용자 작성"
+  }
+]
