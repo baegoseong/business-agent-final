@@ -90,6 +90,18 @@ class Store:
             seq = self.last_seq + 1
             return self._append("records", {**record, "id": f"r{seq}", "seq": seq})
 
+    def add_records(self, records: list[dict]) -> list[dict]:
+        """일기 한 편의 장면들을 한 번에 저장한다. 둘 이상이면 같은 "entry"를 붙인다."""
+        with self._lock:
+            start = self.last_seq + 1
+            entry = {"entry": f"r{start}"} if len(records) > 1 else {}
+            added = [
+                {**record, **entry, "id": f"r{seq}", "seq": seq}
+                for seq, record in enumerate(records, start)
+            ]
+            self._commit({**self._data, "records": self._data["records"] + copy.deepcopy(added)})
+            return copy.deepcopy(added)
+
     def update_record(self, record_id: str, **changes) -> dict:
         with self._lock:
             records = copy.deepcopy(self._data["records"])
@@ -107,9 +119,15 @@ class Store:
             removed = next((r for r in records if r["id"] == record_id), None)
             if removed is None:
                 raise KeyError(record_id)
-            kept = [r for r in records if r["id"] != record_id]
-            self._commit({**self._data, "records": kept, "last_seq": self.last_seq})
+            self.delete_records([record_id])
             return copy.deepcopy(removed)
+
+    def delete_records(self, record_ids: list) -> None:
+        """여러 기록을 한 번에 지운다."""
+        with self._lock:
+            gone = set(record_ids)
+            kept = [r for r in self._data["records"] if r["id"] not in gone]
+            self._commit({**self._data, "records": kept, "last_seq": self.last_seq})
 
     def add_answer(self, answer: dict) -> dict:
         with self._lock:

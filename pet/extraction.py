@@ -1,12 +1,12 @@
-"""일기에서 기록의 항목을 뽑는다. 저장은 하지 않는다."""
+"""일기를 장면으로 나눠 기록의 항목을 뽑는다. 저장은 하지 않는다."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
 from .ai_client import AIError
-from .constants import ACTIONS, EMOTIONS, SITUATIONS, TIME_SLOTS
-from .records import time_slot_of
+from .constants import ACTIONS, EMOTIONS, MAX_SCENES, SITUATIONS, TIME_SLOTS
+from .records import clean_line, time_slot_of
 
 
 def sanitize_extraction(raw) -> dict:
@@ -29,8 +29,31 @@ def sanitize_extraction(raw) -> dict:
     }
 
 
+def sanitize_scenes(raw) -> list[dict]:
+    """AI의 답에서 장면 1~5개를 만든다. "scenes"가 없으면 답 전체가 장면 하나다."""
+    data = raw if isinstance(raw, dict) else {}
+    items = data.get("scenes")
+    if not isinstance(items, list):
+        items = [data]
+
+    scenes = [
+        {**sanitize_extraction(item), "line": clean_line(item.get("line"))}
+        for item in items if isinstance(item, dict)
+    ]
+    # 감정도 행동도 없고 예정도 아닌 장면은 펫이 따라 할 것이 없다.
+    useful = [s for s in scenes if s["emotion"] or s["action"] or s["planned"]]
+    kept = useful or scenes[-1:] or [{**sanitize_extraction({}), "line": None}]
+    return kept[-MAX_SCENES:]
+
+
+def main_index(scenes: list[dict]) -> int:
+    """마지막으로 겪은 장면의 위치. 모두 예정이면 마지막 위치."""
+    done = [i for i, scene in enumerate(scenes) if not scene.get("planned")]
+    return done[-1] if done else len(scenes) - 1
+
+
 def extract_fields(diary: str, ai, now: datetime) -> dict:
-    """AI가 없거나 실패하면 source가 'manual'이고 사용자가 직접 고른다."""
+    """AI가 없거나 실패하면 source가 'manual'이고 항목이 비어 있다."""
     if not isinstance(diary, str) or not diary.strip():
         raise ValueError("diary(일기): 일기를 써 주세요.")
     today = now.date().isoformat()
@@ -42,8 +65,14 @@ def extract_fields(diary: str, ai, now: datetime) -> dict:
         except AIError:
             raw = None
 
-    fields = sanitize_extraction(raw)
-    fields["date"] = today
-    if fields["time_slot"] is None:
-        fields["time_slot"] = time_slot_of(now.hour)
-    return {"source": "ai" if isinstance(raw, dict) else "manual", "fields": fields}
+    scenes = sanitize_scenes(raw)
+    for scene in scenes:
+        scene["date"] = today
+        if scene["time_slot"] is None:
+            scene["time_slot"] = time_slot_of(now.hour)
+    fields = {k: v for k, v in scenes[main_index(scenes)].items() if k != "line"}
+    return {
+        "source": "ai" if isinstance(raw, dict) else "manual",
+        "fields": fields,
+        "scenes": scenes,
+    }

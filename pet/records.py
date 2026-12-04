@@ -5,7 +5,15 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from .constants import ACTIONS, EMOTIONS, SITUATIONS, TIME_SLOTS
+from .constants import ACTIONS, EMOTIONS, LINE_MAX, SITUATIONS, TIME_SLOTS
+
+
+def clean_line(value) -> str | None:
+    """장면 말풍선은 1~30자 글만 받는다. 아니면 버린다."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if 0 < len(value) <= LINE_MAX else None
 
 
 def time_slot_of(hour: int) -> str:
@@ -20,8 +28,8 @@ def time_slot_of(hour: int) -> str:
 
 
 def pose_of(action: str | None) -> str:
-    """행동 7가지는 같은 이름의 자세, '기타'와 None은 기본 자세."""
-    return action if action in ACTIONS[:7] else "기본"
+    """행동 8가지는 같은 이름의 자세, '기타'와 None은 기본 자세."""
+    return action if action in ACTIONS[:-1] else "기본"
 
 
 def _check_date(value) -> str:
@@ -58,7 +66,7 @@ def build_record(fields: dict, diary: str) -> dict:
     if planned is not None and not isinstance(planned, bool):
         raise ValueError("planned(예정 여부): 참 또는 거짓이어야 해요.")
 
-    return {
+    record = {
         "date": _check_date(fields.get("date")),
         "situation": _check_choice(fields, "situation", "상황", SITUATIONS, True),
         "emotion": _check_choice(fields, "emotion", "감정", EMOTIONS, False),
@@ -68,3 +76,7 @@ def build_record(fields: dict, diary: str) -> dict:
         "planned": bool(planned),
         "diary": diary,
     }
+    line = clean_line(fields.get("line"))
+    if line:
+        record["line"] = line
+    return record

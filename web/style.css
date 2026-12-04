@@ -54,7 +54,10 @@ input[type="date"], input[type="text"], textarea {
   font-weight: 400;
 }
 textarea { resize: vertical; }
-#understood button { margin-top: 8px; }
+.scenes { margin: 6px 0 0; padding-left: 22px; }
+.scenes li { margin: 4px 0; padding: 0 6px; border-radius: 6px; }
+.scenes li.now { background: #fdeccf; }
+.actions { display: flex; gap: 8px; margin-top: 10px; }
 .question .hint { width: 100%; margin: 0; }
 
 button {
@@ -138,4 +141,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .band { fill: #e4604e; stroke: var(--line); stroke-width: 2; }
 .bag-a { fill: #ef8fa7; stroke: var(--line); stroke-width: 2.5; }
 .bag-b { fill: #8fc98f; stroke: var(--line); stroke-width: 2.5; }
+.stick { fill: none; stroke: #a8743f; stroke-width: 6; stroke-linecap: round; }
+.broom { fill: #e8c35a; stroke: var(--line); stroke-width: 2.5; stroke-linejoin: round; }
+.dust { fill: #c9b8a6; }
 .zzz { fill: #6f5fa8; font-size: 18px; font-weight: 700; }

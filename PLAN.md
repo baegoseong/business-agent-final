@@ -1,6 +1,6 @@
 # PLAN.md — 나를 비추는 가상 펫 첫 구현
 
-번호는 REQUIREMENTS.md의 줄 번호와 같다. 첫 구현(커밋 7c8c596) 뒤에 일기 입력 흐름을 바꿨다(0절 끝). Python 3 표준 라이브러리와 HTML/JS만 쓴다.
+번호는 REQUIREMENTS.md의 줄 번호와 같다. 첫 구현(커밋 7c8c596) 뒤에 일기 입력 흐름을 바꿨고, 그 뒤 일기를 장면으로 나눴다(0절 끝). Python 3 표준 라이브러리와 HTML/JS만 쓴다.
 
 ## 0. 확정한 결정
 
@@ -20,10 +20,10 @@
 
 **계획에서 정한 것 (바꾸고 싶으면 승인할 때 말해 주세요)**
 
-- a. 일기 1편은 기록 1건이다. 기록에는 근거 일기를 보여 주려고 일기 원문(`diary`)도 함께 저장한다.
+- a. 일기 1편은 장면 1~5개이고 장면마다 기록 1건이다(아래 r). 기록에는 근거 일기를 보여 주려고 일기 원문(`diary`)도 함께 저장한다.
 - b. 패턴이 여럿일 때: 서로 다른 날 수가 많은 것 → 마지막 날짜가 가까운 것 → 행동 목록 순서 → 상황 목록 순서로 고른다.
 - c. 예측 대상 예정 기록은 저장 때는 새 예정 기록이다. 앱 열기 때는 오늘 이후(오늘 포함) 예정 기록 중 **예측할 수 있는 것**(예측할 행동이 남아 있는 것) 가운데 날짜가 가장 빠른 것(같으면 먼저 저장된 것)이다. 예측할 수 없는 앞선 예정은 건너뛴다. 예측할 행동은 그 상황의 패턴 중 막히거나 답한 것을 뺀 첫 번째다.
-- d. 말풍선과 되묻기 문구는 코드의 문구 틀이다(AI가 쓰지 않는다). 각각 1~30자다.
+- d. 선택의 말풍선과 되묻기 문구는 코드의 문구 틀이다(AI가 쓰지 않는다). 각각 1~30자다. 장면 말풍선만 AI가 쓴다(아래 u).
 - e. 따라 하기 표정은 그 패턴 기록들에서 가장 많은 감정이다(동점이면 감정 목록 순서, 없으면 "기본").
 - f. 예정인 새 기록은 따라 하기와 되묻기가 안 된다. 예측하기·비교하기·먼저 해 보이기는 조건이 맞으면 후보가 된다. 비교하기의 좋은·나쁜 감정 기록과 먼저 해 보이기의 "좋은 감정과 함께 기록된 행동"은 일반(예정 아닌) 기록만 센다. 예정인 새 기록의 감정은 비교하기에 세지 않지만, 나쁜 감정이면 먼저 해 보이기의 "새 기록이 나쁜 감정" 조건은 채운다.
 - g. 비교하기 근거는 가장 최근 좋은 감정 기록 1건과 가장 최근 나쁜 감정 기록 1건이다. 먼저 해 보이기 행동은 같은 상황에서 좋은 감정과 함께 기록된 행동 중 b와 같은 순서로 고른다.
@@ -35,11 +35,19 @@
 
 **첫 구현 뒤에 바꾼 것 (2026-12-04, 사용자 승인)**
 
-- m. 화면에는 항목을 고르는 양식이 없다. [펫에게 들려주기]를 누르면 `PetService.tell`이 추출(실패하면 1번 더) → 상황이 없으면 "기타" → 저장 → 판단까지 한다.
+- m. 화면에는 항목을 고르는 양식이 없다. [펫에게 들려주기]를 누르면 `PetService.tell`이 추출(실패하면 1번 더) → 장면마다 상황이 없으면 "기타" → 장면을 한 번에 저장 → 판단까지 한다.
 - n. AI가 실패하면 저장하지 않는다. 실패 이유(종류와 HTTP 상태 코드)는 서버 터미널에만 출력하고, 키와 일기 내용은 출력하지 않는다.
-- o. [틀렸어]는 그 기록을 지운다. 답변과 선택 이유는 남기고, 지운 id와 seq는 다시 쓰지 않는다. 일기 글과 날짜는 쓰기 화면에 되돌려 놓는다.
-- p. AI의 추출 답에 6항목의 키가 하나도 없으면 실패로 본다.
+- o. [틀렸어]는 그 일기의 기록(장면)을 모두 지운다. 답변과 선택 이유는 남기고, 지운 id와 seq는 다시 쓰지 않는다. 일기 글과 날짜는 쓰기 화면에 되돌려 놓는다.
+- p. AI의 추출 답의 어느 장면에도 6항목의 키가 하나도 없으면 실패로 본다. `scenes` 목록이 없으면 답 전체를 장면 하나로 본다.
 - q. 무료 모델만 쓴다. 모델 이름은 모두 `:free`로 끝나야 한다. `server.py`의 `main`은 아니면 AI를 끈다. `transport`를 주지 않은 `OpenRouterAI`는 보내기 직전에 한 번 더 확인해, 무료가 아니면 `urllib.request.urlopen`을 부르지 않고 `AIError`를 낸다(`evaluate_ai.py`에도 적용). 가짜 `transport`를 쓰는 자동 시험에는 적용하지 않는다.
+
+**장면 나누기 (2026-12-04, 사용자 승인)**
+
+- r. 한 일이나 기분이 바뀔 때마다 장면 하나, 일기 1편에 1~5개다(5개가 넘으면 뒤의 5개). 여러 행동 끝에 한 기분이 생겼으면 행동마다 장면을 만들고 모두 그 기분을 적는다. 감정·행동이 없고 예정도 아닌 장면은 버린다(모두 그러면 마지막 하나만 남긴다). 장면이 둘 이상이면 기록에 같은 `entry`(첫 장면의 id)를 붙인다. `entry`가 없는 기록은 그 자체가 일기 1편이다.
+- s. 힘든 일 때문에 기분을 바꾸려고 한 행동은 그 힘든 일의 상황으로 적는다. 시간대는 장면마다 정하고, 단서가 없으면 쓰는 시각이다. 날짜는 모든 장면이 날짜 칸의 날짜다(예정 장면도 같다).
+- t. 판단은 일기 1편에 1번이다. 예측할 수 있는 예정 장면이 있으면 그중 마지막 것, 없으면 마지막으로 겪은 장면(모두 예정이면 마지막 장면)이 기준이다. 판단할 때 같은 일기의 다른 장면은 빼고 본다.
+- u. 장면 말풍선(`line`)은 추출할 때 AI가 함께 쓴다. 1~30자가 아니면 버리고 화면의 문구 틀을 쓴다. 화면은 장면을 약 2초씩 보여 준 뒤 선택의 반응을 보여 주고 [다시 보기]를 둔다. 비교하기·되묻기·가만히 있기는 `reaction.pose`가 "기본"이어도 화면에서는 기준 장면의 자세를 보여 준다.
+- v. 행동 목록에 "청소·정리"를 더했다.
 
 ## 1. 인수 기준 (REQUIREMENTS 1~25번, 줄마다 하나)
 
@@ -55,8 +63,8 @@
 
 **3.** AI가 뽑으면 바로 저장하고, "틀렸어"를 누르면 지운다.
 - [자동] `extract_fields`를 불러도 `Store`의 기록 수는 그대로다. `save_record`를 불러야 정확히 1건 늘고, 넘긴 값이 저장된다.
-- [자동] `tell`이 성공하면 기록이 정확히 1건 늘고 `saved`가 `True`다. `delete_record` 뒤에는 그 기록이 없고, 다음 기록은 지운 id를 다시 쓰지 않는다.
-- [사람] [펫에게 들려주기] 한 번으로 펫 방에 반응과 알아들은 내용이 보인다. [틀렸어]를 누르면 기록이 사라지고 글이 쓰기 화면에 돌아온다.
+- [자동] `tell`이 성공하면 기록이 장면 수만큼 늘고 `saved`가 `True`다. `delete_record` 뒤에는 같은 일기의 기록이 모두 없고(다른 일기는 남는다), 다음 기록은 지운 id를 다시 쓰지 않는다.
+- [사람] [펫에게 들려주기] 한 번으로 펫 방에 장면, 반응, 알아들은 내용이 보인다. [틀렸어]를 누르면 그 일기의 기록이 사라지고 글이 쓰기 화면에 돌아온다.
 
 **4.** 사용자는 항목을 직접 고르지 않는다. AI가 실패하면 저장하지 않고 다시 시도하게 한다.
 - [자동] `ai=None`이거나, 가짜 AI가 `AIError`를 던지거나, `extract` 결과가 dict가 아니면 `extract_fields`가 `source == "manual"`이고 상황·감정·행동·이유가 모두 `None`이다(날짜·시간대는 기본값).
@@ -109,11 +117,11 @@
 
 **14.** 펫 방에서 행동은 자세로, 감정은 표정으로, 말은 짧은 말풍선으로 보여 준다.
 - [자동] 모든 `reaction`에 `pose`(POSES 중), `expression`(EXPRESSIONS 중), `speech`(1~30자)가 있다.
-- [사람] 펫 방의 자세·표정·말풍선이 `reaction` 값과 일치해 보인다.
+- [사람] 장면이 차례로 보인 뒤, 펫 방의 표정·말풍선이 `reaction` 값과 일치해 보인다. 자세는 `reaction.pose`와 같고, 결정 u의 세 선택만 기준 장면의 자세다.
 
-**15.** 자세는 행동 7가지를 만들고, 기타는 기본 자세다.
-- [자동] `pose_of`는 폰 보기·눕기·자기·먹기·공부·산책·운동·사람 만나기·쇼핑을 각자 자기 이름으로, "기타"와 `None`을 "기본"으로 바꾼다. POSES 8개는 모두 다르다.
-- [사람] 펫 방 `?preview=1`에서 8자세와 7표정이 서로 다르게 보인다.
+**15.** 자세는 행동 8가지를 만들고, 기타는 기본 자세다.
+- [자동] `pose_of`는 폰 보기·눕기·자기·먹기·공부·산책·운동·사람 만나기·쇼핑·청소·정리를 각자 자기 이름으로, "기타"와 `None`을 "기본"으로 바꾼다. POSES 9개는 모두 다르다.
+- [사람] 펫 방 `?preview=1`에서 9자세와 7표정이 서로 다르게 보인다.
 
 **16.** 펫이 아는 나에는 패턴과 그 근거 일기가 보인다.
 - [자동] `known_patterns()`가 패턴마다 `situation, action, days, evidence[{id, date, diary, emotion}]`를 준다. 패턴이 없으면 `[]`다.
@@ -173,7 +181,7 @@
 | `pet/env.py` | `load_env` | 18 |
 | `pet/evaluation.py` | `score_extraction`, `run_pets` | 21·23 |
 | `evaluate_ai.py` | 실제 AI로 21·23번을 재는 명령(`extraction`, `pets`) | 21·23 |
-| `web/index.html`, `web/app.js`, `web/style.css` | 세 화면, SVG 펫(8자세×7표정), `?preview=1` 미리보기 | 13–16·20 |
+| `web/index.html`, `web/app.js`, `web/style.css` | 세 화면, SVG 펫(9자세×7표정), 장면 보여 주기, `?preview=1` 미리보기 | 13–16·20 |
 | `.gitignore` | 수정: `data/`, `__pycache__/` 추가(`.env`는 이미 있음) | 19 |
 | `.env.example` | 새 파일: `OPENROUTER_API_KEY=`와 `OPENROUTER_MODEL=`만 적은 견본(값 없음, 모델 이름은 openrouter.ai/models에서 골라 적는다는 안내 주석) | 18 |
 | `tests/__init__.py` | 빈 파일 | |
@@ -208,6 +216,7 @@
 {"id": "r1", "seq": 1, "date": "2026-12-02", "situation": "과제",
  "emotion": "불안" | None, "action": "공부" | None, "time_slot": "밤",
  "reason": "마감이 겹쳐서" | None, "planned": False, "diary": "일기 원문"}
+# 선택 키: "entry": "r1" (장면이 둘 이상인 일기만, 첫 장면의 id), "line": "장면 말풍선"(있을 때만, 1~30자)
 
 # 답변(Answer)
 {"id": "a1", "kind": "prediction", "situation": "과제", "action": "공부",
@@ -225,7 +234,7 @@
  "question": None | {"kind": "emotion" | "reason" | "prediction", "text": "...", "record_id": "r7",
                      "situation": "과제", "action": "공부", "planned_record_id": "r5"},
  "evidence_ids": ["r1", "r4", "r9"]}
-# pose ∈ POSES = 행동 7가지 + "기본", expression ∈ EXPRESSIONS = 감정 6가지 + "기본"
+# pose ∈ POSES = 행동 8가지 + "기본", expression ∈ EXPRESSIONS = 감정 6가지 + "기본"
 # speech·question.text는 1~30자
 # question은 되묻기(kind "emotion" | "reason")와 예측하기(kind "prediction")에만 있고, 나머지 선택은 None이다.
 
@@ -240,12 +249,14 @@ SITUATIONS = ["발표·시험", "과제", "일·알바", "인간관계", "휴식
 GOOD_EMOTIONS = ["기쁨", "편안"]
 BAD_EMOTIONS = ["불안", "우울", "짜증", "피곤"]
 EMOTIONS = GOOD_EMOTIONS + BAD_EMOTIONS
-ACTIONS = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "기타"]
+ACTIONS = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "청소·정리", "기타"]
+MAX_SCENES = 5
+LINE_MAX = 30
 TIME_SLOTS = ["아침", "낮", "저녁", "밤"]
 CHOICES = ["따라 하기", "예측하기", "되묻기", "비교하기", "먼저 해 보이기", "가만히 있기"]
 FALLBACK_ORDER = ["되묻기", "예측하기", "먼저 해 보이기", "따라 하기", "비교하기"]
 PATTERN_MIN_DAYS = 3
-POSES = ACTIONS[:7] + ["기본"]
+POSES = ACTIONS[:-1] + ["기본"]
 EXPRESSIONS = EMOTIONS + ["기본"]
 AI_NOTICE = "AI를 쓰는 동안 일기 내용이 외부 서비스(OpenRouter와 그 뒤의 모델 제공사)로 전송됩니다."
 ```
@@ -258,7 +269,8 @@ class AIError(Exception): ...
 # 모든 함수는 ai 객체를 인자로 받는다. ai는 None(키 없음)이거나 아래 두 메서드를 가진 객체다.
 class AI:
     def extract(self, diary: str, today: str) -> dict: ...
-        # {"situation","emotion","action","time_slot","reason","planned"} (값이 목록 밖일 수 있음). 실패하면 AIError.
+        # {"scenes": [{"situation","emotion","action","time_slot","reason","planned","line"}, ...]} (값이 목록 밖일 수 있음).
+        # "scenes" 없이 6항목만 있으면 장면 하나로 본다. 실패하면 AIError.
     def choose(self, candidates: list[str], context: dict) -> dict: ...
         # {"choice": 후보 중 하나, "reason": str}. 실패하면 AIError.
         # context = {"trigger": "save"|"open", "new_record": 항목만(일기 원문 제외)|None, "details": {선택: 짧은 설명}}
@@ -275,7 +287,7 @@ class FakeAI:
 
 ```python
 def time_slot_of(hour: int) -> str            # 5–10 아침, 11–16 낮, 17–20 저녁, 21–23·0–4 밤
-def pose_of(action: str | None) -> str        # 7행동 → 같은 이름, "기타"/None → "기본"
+def pose_of(action: str | None) -> str        # 8행동 → 같은 이름, "기타"/None → "기본"
 def build_record(fields: dict, diary: str) -> dict
     # fields: date, situation, time_slot(필수), emotion, action, reason, planned(선택)
     # 반환: id·seq 없는 기록. 빈 reason은 None. 필수 누락·목록 밖 값·날짜 형식(YYYY-MM-DD) 오류는 ValueError(메시지에 항목 이름)
@@ -287,9 +299,14 @@ def build_record(fields: dict, diary: str) -> dict
 def sanitize_extraction(raw) -> dict
     # raw: AI가 준 값(dict가 아닐 수도 있음). 반환: situation, emotion, action, time_slot, reason, planned 6키.
     # 목록 밖 값은 None, reason은 비어 있지 않은 str 또는 None, planned는 bool(아니면 False). 항상 6키를 돌려준다.
+def sanitize_scenes(raw) -> list[dict]
+    # 장면마다 sanitize_extraction의 6키 + "line"(1~30자 str 또는 None). 1~5개. 결정 p·r.
+def main_index(scenes: list[dict]) -> int
+    # 마지막으로 겪은(planned가 아닌) 장면의 위치. 모두 예정이면 마지막 위치.
 def extract_fields(diary: str, ai, now: datetime) -> dict
     # 반환: {"source": "ai" | "manual",
-    #        "fields": {"date", "situation", "emotion", "action", "time_slot", "reason", "planned"}}
+    #        "fields": {"date", "situation", "emotion", "action", "time_slot", "reason", "planned"},   # main_index 장면
+    #        "scenes": [fields와 같은 7키 + "line", ...]}
     # date = now의 날짜, 시간대가 None이면 time_slot_of(now.hour). 빈 일기는 ValueError.
     # ai가 None이거나 AIError이거나 dict가 아닌 값을 주면 source "manual", fields는 기본값(항목 None).
 ```
@@ -348,6 +365,8 @@ class Store:
     def add_record(self, record: dict) -> dict            # id "r{n}", seq 부여 후 즉시 저장, 저장된 기록 반환
     def update_record(self, record_id: str, **changes) -> dict   # 없는 id는 KeyError
     def delete_record(self, record_id: str) -> dict       # 지운 기록 반환. 없는 id는 KeyError. last_seq는 줄지 않는다
+    def add_records(self, records: list[dict]) -> list[dict]   # 한 번에 저장. 둘 이상이면 같은 "entry"를 붙인다
+    def delete_records(self, record_ids: list[str]) -> None    # 한 번에 지운다. last_seq는 줄지 않는다
     def add_answer(self, answer: dict) -> dict            # id "a{n}"
     def add_decision(self, decision: dict) -> dict        # id "d{n}"
 ```
@@ -371,10 +390,12 @@ class PetService:
     def answer_clarify(self, record_id: str, field: str, value: str, now: datetime) -> dict
         # field는 "emotion"/"reason". emotion 값은 목록 안이어야 한다(아니면 ValueError). 기록을 고치고 Answer도 저장. 고친 기록을 반환.
     def tell(self, diary: str, date: str | None, now: datetime) -> dict
-        # 추출(AI가 실패하면 1번 더) → 상황이 None이면 "기타" → save_record. date가 None이면 now의 날짜.
-        # 성공: {"saved": True, ...save_record의 결과}. 실패: {"saved": False, "reason": "off"(ai None) | "failed"}, 저장 없음.
+        # 추출(AI가 실패하면 1번 더) → 장면마다 상황이 None이면 "기타" → 장면을 한 번에 저장 → 판단 1번(결정 t).
+        # date가 None이면 now의 날짜.
+        # 성공: {"saved": True, "record": 기준 장면, "records": 모든 장면, "candidates", "decision", "reaction", "evidence"}.
+        # 실패: {"saved": False, "reason": "off"(ai None) | "failed"}, 저장 없음.
         # 빈 일기, 잘못된 날짜는 ValueError.
-    def delete_record(self, record_id: str) -> dict       # 지운 기록 반환. 없는 id는 ValueError
+    def delete_record(self, record_id: str) -> dict       # 같은 일기의 기록을 모두 지우고 넘긴 id의 기록을 반환. 없는 id는 ValueError
     def answer_clarify_text(self, record_id: str, field: str, text: str, now: datetime) -> dict
         # reason은 글 그대로, emotion은 글이 감정 이름이면 그대로, 아니면 AI가 추출한 감정.
         # 성공: {"understood": True, "record": 고친 기록}. 실패: {"understood": False, "reason": "off" | "failed" | "unclear"}
@@ -401,7 +422,7 @@ def load_env(path: str = ".env") -> dict[str, str]   # KEY=VALUE 줄, # 주석, 
 ```python
 def score_extraction(cases: list[dict], ai) -> dict
     # cases 원소: {"diary", "expected": {"situation","emotion","action"}}.
-    # 각 일기를 sanitize_extraction(ai.extract(...))로 채점. AIError면 그 일기 3칸 모두 오답.
+    # 각 일기를 sanitize_scenes(ai.extract(...))의 main_index 장면으로 채점. AIError면 그 일기 3칸 모두 오답.
     # 반환: {"correct": int, "total": 3*len(cases), "passed": correct >= ceil(total*0.8)}  (60칸이면 48)
 def run_pets(spec: dict, ai, min_match: int = 8) -> dict
     # spec: {"pets": [{"name", "records": [...]}], "diaries": [{"diary", "fields", "expected": {펫 이름: 선택}}]}

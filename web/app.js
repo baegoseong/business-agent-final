@@ -1,6 +1,6 @@
 "use strict";
 
-/* ---------- SVG 펫: 8자세 × 7표정 ---------- */
+/* ---------- SVG 펫: 9자세 × 7표정 ---------- */
 
 const FACES = {
   "기본": `
@@ -112,6 +112,15 @@ const POSE_PARTS = {
     ${head(face, 100, 82)}
     ${limb("M70,134 L44,148")}${limb("M130,134 L156,148")}
     ${bag(22, "bag-a")}${bag(148, "bag-b")}`,
+  "청소·정리": (face) => `
+    ${shadow()}${feet()}${body()}
+    ${head(face, 92, 82, -5)}
+    <path class="stick" d="M112,108 L160,164"/>
+    <path class="broom" d="M153,160 L169,150 L188,180 L156,187 Z"/>
+    <path class="line" d="M163,170 L166,182 M171,166 L178,179"/>
+    ${limb("M70,136 L118,116")}${limb("M128,140 L137,137")}
+    <circle class="dust" cx="146" cy="180" r="4"/><circle class="dust" cx="136" cy="173" r="3"/>
+    <circle class="dust" cx="130" cy="183" r="2.5"/>`,
 };
 
 function petSvg(pose, expression) {
@@ -123,13 +132,21 @@ function petSvg(pose, expression) {
 /* ---------- 공통 ---------- */
 
 const $ = (selector) => document.querySelector(selector);
-const state = { options: null, aiEnabled: false, saves: 0, telling: false };
+// run: 펫 방이 바뀔 때마다 올린다(진행 중인 장면 보여 주기를 멈춘다). last: 지금 방에 보이는 저장 결과.
+const state = { options: null, aiEnabled: false, saves: 0, telling: false, run: 0, last: null };
 const OFF_MESSAGE = "AI 설정이 없어 일기를 저장할 수 없어요. .env에 OPENROUTER_API_KEY와 OPENROUTER_MODEL(무료 :free 모델만)을 적고 서버를 다시 켜 주세요.";
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined && text !== null) node.textContent = text;
   if (className) node.className = className;
+  return node;
+}
+
+function button(label, onClick) {
+  const node = el("button", label);
+  node.type = "button";
+  node.addEventListener("click", onClick);
   return node;
 }
 
@@ -164,6 +181,17 @@ function showTab(name) {
     $(`#view-${view}`).hidden = view !== name;
   }
   if (name === "me") loadPatterns();
+}
+
+// 한 일기의 장면이 여러 건 근거가 되어도 일기는 한 번만 보여 준다.
+function uniqueDiaries(items) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const key = `${item.date}\n${item.diary}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function diaryCard(item, extra) {
@@ -206,7 +234,6 @@ async function tellDiary() {
       $("#date").value = localToday();
       showTab("room");
       renderRoom(result);
-      renderUnderstood(result.record);
     } else {
       label = "다시 들려주기";
       setTellStatus(result.reason === "off"
@@ -225,34 +252,44 @@ async function tellDiary() {
 
 /* ---------- 펫이 알아들은 내용 ---------- */
 
-function renderUnderstood(record) {
+function renderUnderstood(result) {
   const box = $("#understood");
   box.replaceChildren();
-  box.hidden = !record;
-  if (!record) return;
+  box.hidden = !result;
+  if (!result) return;
+  const records = result.records;
 
-  const parts = [
-    record.situation,
-    record.emotion || "감정은 아직 모름",
-    record.action || "한 일은 없음",
-    record.time_slot,
-  ];
-  box.append(el("div", `이렇게 알아들었어: ${parts.join(" · ")}`));
-  if (record.reason) box.append(el("div", `이유: ${record.reason}`));
-  if (record.planned) {
-    box.append(el("div", `앞으로 있을 일로 적어 뒀어 (날짜 ${record.date}).`));
-    if (record.date <= localToday()) {
-      box.append(el("div", "날짜가 다르면 [틀렸어]를 누르고 날짜 칸을 바꿔 다시 들려줘.", "date"));
-    }
+  box.append(el("div", "이렇게 알아들었어:"));
+  const list = el("ol", null, "scenes");
+  records.forEach((record) => {
+    const parts = [
+      record.situation,
+      record.emotion || "감정은 아직 모름",
+      record.action || "한 일은 없음",
+      record.time_slot,
+    ];
+    if (record.planned) parts.push("앞으로 있을 일");
+    const item = el("li", parts.join(" · "));
+    if (record.reason) item.append(el("div", `이유: ${record.reason}`, "date"));
+    list.append(item);
+  });
+  box.append(list);
+
+  const planned = records.find((record) => record.planned);
+  if (planned && planned.date <= localToday()) {
+    box.append(el("div", `앞으로 있을 일도 ${planned.date}로 적었어. 날짜가 다르면 [틀렸어]를 누르고 날짜 칸을 바꿔 다시 들려줘.`, "date"));
   }
-  const wrong = el("button", "틀렸어");
-  wrong.type = "button";
-  wrong.addEventListener("click", () => deleteRecord(record));
-  box.append(wrong);
+
+  const replay = button("다시 보기", () => replayScenes(replay));
+  replay.id = "replay";
+  replay.disabled = true; // 장면을 다 보여 준 뒤에 켠다.
+  const actions = el("div", null, "actions");
+  actions.append(replay, button("틀렸어", () => deleteDiary(records[0])));
+  box.append(actions);
 }
 
-async function deleteRecord(record) {
-  if (!window.confirm("이 기록을 지울까요? 쓴 글은 고칠 수 있게 돌려놓을게요.")) return;
+async function deleteDiary(record) {
+  if (!window.confirm("이 일기의 기록을 모두 지울까요? 쓴 글은 고칠 수 있게 돌려놓을게요.")) return;
   showError(null);
   try {
     await api("/api/records/delete", { record_id: record.id });
@@ -269,29 +306,98 @@ async function deleteRecord(record) {
 
 /* ---------- 펫 방 ---------- */
 
-function resetRoom() {
-  $("#choice").textContent = "";
-  $("#bubble").textContent = "…";
-  $("#pet").innerHTML = petSvg("기본", "기본");
+const SCENE_MS = 2200;
+// 이 선택들은 따로 정한 자세가 없어, 기준 장면의 행동을 이어서 보여 준다.
+const MIRROR_CHOICES = ["비교하기", "되묻기", "가만히 있기"];
+const FEELING_LINES = {
+  "기쁨": "기뻤구나!",
+  "편안": "편안했구나.",
+  "불안": "불안했구나…",
+  "우울": "우울했구나…",
+  "짜증": "짜증 났구나!",
+  "피곤": "피곤했구나…",
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const showPet = (action, emotion) => { $("#pet").innerHTML = petSvg(action, emotion); };
+const sceneSpeech = (record) => record.line || FEELING_LINES[record.emotion]
+  || (record.planned ? "그럴 예정이구나." : "그랬구나.");
+
+function markScene(index) {
+  document.querySelectorAll("#understood li").forEach((item, i) => {
+    item.classList.toggle("now", i === index);
+  });
+}
+
+// 장면을 차례로 따라 한다. 그 사이에 방이 바뀌면 멈추고 false.
+async function playScenes(records) {
+  state.run += 1;
+  const run = state.run;
+  for (const [index, record] of records.entries()) {
+    $("#choice").textContent = `장면 ${index + 1} / ${records.length}`;
+    $("#bubble").textContent = sceneSpeech(record);
+    showPet(record.action, record.emotion);
+    markScene(index);
+    await sleep(SCENE_MS);
+    if (run !== state.run) return false;
+  }
+  markScene(-1);
+  return true;
+}
+
+async function replayScenes(replay) {
+  const before = [$("#choice").textContent, $("#bubble").textContent, $("#pet").innerHTML];
+  replay.disabled = true;
+  $("#question").hidden = true;
+  if (!(await playScenes(state.last.records))) return;
+  [$("#choice").textContent, $("#bubble").textContent, $("#pet").innerHTML] = before;
+  $("#question").hidden = false;
+  replay.disabled = false;
+}
+
+function clearRoom() {
+  state.run += 1;
+  state.last = null;
   $("#question").replaceChildren();
+  $("#question").hidden = false;
   $("#evidence").replaceChildren();
   renderUnderstood(null);
 }
 
-function renderRoom(result) {
+function resetRoom() {
+  clearRoom();
+  $("#choice").textContent = "";
+  $("#bubble").textContent = "…";
+  showPet("기본", "기본");
+}
+
+function showReaction(result) {
   const reaction = result.reaction;
-  renderUnderstood(null);
+  const mirror = result.record && MIRROR_CHOICES.includes(reaction.choice);
   $("#choice").textContent = `펫의 선택: ${reaction.choice}`;
   $("#bubble").textContent = reaction.speech;
-  $("#pet").innerHTML = petSvg(reaction.pose, reaction.expression);
-  renderQuestion(reaction.question);
+  showPet(mirror ? result.record.action : reaction.pose, reaction.expression);
+}
 
+function renderEvidence(items) {
   const evidence = $("#evidence");
   evidence.replaceChildren();
-  if (result.evidence.length) {
-    evidence.append(el("h2", "근거가 된 일기"));
-    result.evidence.forEach((item) => evidence.append(diaryCard(item)));
+  if (!items.length) return;
+  evidence.append(el("h2", "근거가 된 일기"));
+  uniqueDiaries(items).forEach((item) => evidence.append(diaryCard(item)));
+}
+
+async function renderRoom(result) {
+  clearRoom();
+  if (result.records) {
+    state.last = result;
+    renderUnderstood(result);
+    if (!(await playScenes(result.records))) return;
+    $("#replay").disabled = false;
   }
+  showReaction(result);
+  renderQuestion(result.reaction.question);
+  renderEvidence(result.evidence);
 }
 
 function renderQuestion(question) {
@@ -312,13 +418,6 @@ function renderQuestion(question) {
       showError(error);
     }
   };
-  const button = (label, onClick) => {
-    const node = el("button", label);
-    node.type = "button";
-    node.addEventListener("click", onClick);
-    return node;
-  };
-
   if (question.kind === "prediction") {
     for (const answer of ["맞아", "아니야"]) {
       box.append(button(answer, () => send("/api/answers/prediction", {
@@ -348,7 +447,13 @@ function renderQuestion(question) {
       if (result.understood) {
         box.replaceChildren();
         $("#bubble").textContent = "말해 줘서 고마워.";
-        if (!$("#understood").hidden) renderUnderstood(result.record);
+        if (state.last) {
+          const swap = (record) => (record.id === result.record.id ? result.record : record);
+          state.last.records = state.last.records.map(swap);
+          state.last.record = swap(state.last.record);
+          renderUnderstood(state.last);
+          $("#replay").disabled = false;
+        }
         return;
       }
       $("#bubble").textContent = result.reason === "unclear"
@@ -383,7 +488,7 @@ function renderPreview() {
     });
     preview.append(el("h2", title), grid);
   };
-  section("자세 8가지", state.options.poses.map((pose) => [pose, pose, "기본"]));
+  section(`자세 ${state.options.poses.length}가지`, state.options.poses.map((pose) => [pose, pose, "기본"]));
   section("표정 7가지", state.options.expressions.map((face) => [face, "기본", face]));
   preview.hidden = false;
 }
@@ -401,7 +506,7 @@ async function loadPatterns() {
     }
     patterns.forEach((pattern) => {
       box.append(el("h2", `${pattern.situation} → ${pattern.action} (서로 다른 ${pattern.days}일)`));
-      pattern.evidence.forEach((item) => box.append(diaryCard(item, item.emotion)));
+      uniqueDiaries(pattern.evidence).forEach((item) => box.append(diaryCard(item, item.emotion)));
     });
   } catch (error) {
     showError(error);

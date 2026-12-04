@@ -6,8 +6,8 @@ import threading
 from datetime import datetime
 
 from .constants import CLARIFY_FIELDS, EMOTIONS, PREDICTION_ANSWERS
-from .extraction import extract_fields
-from .judgement import judge
+from .extraction import extract_fields, main_index
+from .judgement import judge, prediction_target
 from .patterns import find_patterns
 from .records import build_record, time_slot_of
 from .store import Store
@@ -40,17 +40,50 @@ class PetService:
         if result["source"] != "ai":
             return {"saved": False, "reason": "off" if self.ai is None else "failed"}
 
-        fields = result["fields"]
-        fields["date"] = date
-        fields["situation"] = fields["situation"] or "기타"
-        return {"saved": True, **self.save_record(fields, diary, now)}
+        built = [
+            build_record({**scene, "date": date, "situation": scene["situation"] or "기타"}, diary)
+            for scene in result["scenes"]
+        ]  # 모든 장면을 만든 뒤에야 저장한다.
+        with self._lock:
+            records = self.store.add_records(built)
+            basis = self._basis(records)
+            outcome = judge(
+                self._history(records, basis), self.store.answers,
+                trigger="save", ai=self.ai, new_record=basis,
+            )
+            return {
+                "saved": True,
+                "record": basis,
+                "records": records,
+                **self._finish("save", basis["id"], outcome, now),
+            }
+
+    def _history(self, entry_records: list[dict], basis: dict) -> list[dict]:
+        """판단에 쓸 기록: 같은 일기의 다른 장면은 과거 경험으로 치지 않는다."""
+        siblings = {r["id"] for r in entry_records} - {basis["id"]}
+        return [r for r in self.store.records if r["id"] not in siblings]
+
+    def _basis(self, records: list[dict]) -> dict:
+        """판단의 기준: 예측할 수 있는 예정 장면, 없으면 마지막으로 겪은 장면."""
+        answers = self.store.answers
+        for record in reversed(records):
+            if record["planned"] and prediction_target(self._history(records, record), answers, record):
+                return record
+        return records[main_index(records)]
 
     def delete_record(self, record_id: str) -> dict:
+        """그 기록이 속한 일기의 장면을 모두 지우고, 넘긴 id의 기록을 돌려준다."""
         with self._lock:
-            try:
-                return self.store.delete_record(record_id)
-            except KeyError:
-                raise ValueError("record_id: 없는 기록이에요.") from None
+            records = self.store.records
+            target = next((r for r in records if r["id"] == record_id), None)
+            if target is None:
+                raise ValueError("record_id: 없는 기록이에요.")
+            entry = target.get("entry")
+            self.store.delete_records([
+                r["id"] for r in records
+                if r["id"] == record_id or (entry and r.get("entry") == entry)
+            ])
+            return target
 
     def save_record(self, fields: dict, diary: str, now: datetime) -> dict:
         built = build_record(fields, diary)  # 잘못된 값이면 아무것도 저장하지 않는다.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .ai_client import AIError
-from .extraction import sanitize_extraction
+from .extraction import main_index, sanitize_scenes
 from .service import PetService
 from .store import Store
 
@@ -19,9 +19,10 @@ def score_extraction(cases: list[dict], ai) -> dict:
     correct = 0
     for case in cases:
         try:
-            got = sanitize_extraction(ai.extract(case["diary"], EVAL_NOW.date().isoformat()))
+            scenes = sanitize_scenes(ai.extract(case["diary"], EVAL_NOW.date().isoformat()))
         except AIError:
             continue
+        got = scenes[main_index(scenes)]
         correct += sum(got[key] == case["expected"].get(key) for key in SCORED_KEYS)
     total = len(SCORED_KEYS) * len(cases)
     return {"correct": correct, "total": total, "passed": correct * 5 >= total * 4}
