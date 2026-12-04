@@ -9,8 +9,8 @@
 1. AI가 실패하면 후보 중 이 순서에서 앞선 것을 고른다: 되묻기 → 예측하기 → 먼저 해 보이기 → 따라 하기 → 비교하기. 가만히 있기는 유일한 후보일 때만 나온다.
 2. 23번의 "8번 이상"은 실제 AI를 쓰는 별도 명령으로 잰다. 자동 테스트는 가짜 AI로 10개가 모두 미리 정한 대로여야 통과한다.
 3. 날짜는 쓰기 화면의 날짜 칸이다(기본 오늘, 예정이면 앞날). 시간대는 AI가 뽑되 없으면 쓰는 시각으로 정하고, 확인 단계에서 고칠 수 있다. 경계는 아침 05–11시, 낮 11–17시, 저녁 17–21시, 밤 21–05시다.
-4. 앱을 열 때(페이지를 불러올 때마다) 후보는 따라 하기(지금 시간대 기준), 예측하기(오늘 이후 날짜의 예정 기록이 있을 때), 가만히 있기뿐이다. 나머지 셋은 일기를 저장할 때만 나온다.
-5. 비교하기는 새 기록을 포함해 센다.
+4. 앱을 열 때(페이지를 불러올 때마다) 후보는 따라 하기(지금 시간대 기준), 예측하기(예측할 수 있는 오늘 이후 예정 기록이 있을 때, 아래 c), 가만히 있기뿐이다. 나머지 셋은 일기를 저장할 때만 나온다.
+5. 비교하기는 새 기록을 포함해 센다. 단 예정 기록은 세지 않는다(새 기록이 예정이어도 같다, 아래 f).
 6. 일반(예정 아닌) 기록은 상황·날짜·시간대가 필수이고, 감정·행동·이유는 비어도 저장한다. 행동이 없으면 패턴에 세지 않는다.
 7. 되묻기에 답하면 그 기록의 빈 칸(감정 또는 이유)에 채워 넣고, 답변으로도 저장한다.
 8. "처음 겪는 상황"을 가릴 때 예정 기록은 이전 기록으로 세지 않는다. 예정 기록에는 되묻기를 하지 않는다.
@@ -22,10 +22,10 @@
 
 - a. 일기 1편은 기록 1건이다. 기록에는 근거 일기를 보여 주려고 일기 원문(`diary`)도 함께 저장한다.
 - b. 패턴이 여럿일 때: 서로 다른 날 수가 많은 것 → 마지막 날짜가 가까운 것 → 행동 목록 순서 → 상황 목록 순서로 고른다.
-- c. 예측 대상 예정 기록은 저장 때는 새 예정 기록이고, 앱 열기 때는 오늘 이후 날짜가 가장 빠른 것(같으면 먼저 저장된 것)이다. 예측할 행동은 그 상황의 패턴 중 막히거나 답한 것을 뺀 첫 번째다.
+- c. 예측 대상 예정 기록은 저장 때는 새 예정 기록이다. 앱 열기 때는 오늘 이후(오늘 포함) 예정 기록 중 **예측할 수 있는 것**(예측할 행동이 남아 있는 것) 가운데 날짜가 가장 빠른 것(같으면 먼저 저장된 것)이다. 예측할 수 없는 앞선 예정은 건너뛴다. 예측할 행동은 그 상황의 패턴 중 막히거나 답한 것을 뺀 첫 번째다.
 - d. 말풍선과 되묻기 문구는 코드의 문구 틀이다(AI가 쓰지 않는다). 각각 1~30자다.
 - e. 따라 하기 표정은 그 패턴 기록들에서 가장 많은 감정이다(동점이면 감정 목록 순서, 없으면 "기본").
-- f. 예정인 새 기록은 따라 하기와 되묻기가 안 된다. 예측하기·비교하기·먼저 해 보이기는 조건이 맞으면 후보가 된다.
+- f. 예정인 새 기록은 따라 하기와 되묻기가 안 된다. 예측하기·비교하기·먼저 해 보이기는 조건이 맞으면 후보가 된다. 비교하기의 좋은·나쁜 감정 기록과 먼저 해 보이기의 "좋은 감정과 함께 기록된 행동"은 일반(예정 아닌) 기록만 센다. 예정인 새 기록의 감정은 비교하기에 세지 않지만, 나쁜 감정이면 먼저 해 보이기의 "새 기록이 나쁜 감정" 조건은 채운다.
 - g. 비교하기 근거는 가장 최근 좋은 감정 기록 1건과 가장 최근 나쁜 감정 기록 1건이다. 먼저 해 보이기 행동은 같은 상황에서 좋은 감정과 함께 기록된 행동 중 b와 같은 순서로 고른다.
 - h. AI의 선택 호출(`choose`)에는 일기 원문을 보내지 않고 항목 값(상황·감정·행동·시간대·이유)만 보낸다. 일기 원문은 항목 추출(`extract`) 때만 보낸다.
 - i. 테스트의 "펫 2마리"는 서로 다른 저장소(`Store`) 2개다. 화면의 펫은 1마리다.
@@ -56,10 +56,10 @@
 **5.** 일기를 저장하거나 앱을 열면 6가지 중 하나를 고르고, 각 선택은 아래 조건일 때만 후보가 된다.
 - [자동] 사례마다 `save_candidates` / `open_candidates` 테스트 하나:
   - 따라 하기: 같은 (상황, 행동)이 서로 다른 2일 있을 때 3번째 날 저장하면 후보에 있다. 2번째 날이나 같은 날 2건이면 없다. 앱 열기에서는 현재 시간대 기록만 센다(낮 기록만 3일이면 `"낮"`에서 있고 `"밤"`에서 없다).
-  - 예측하기: 예정 기록의 상황에 패턴이 있으면 있고, 없으면 없다. 저장 때는 새 기록이 예정일 때, 앱 열기 때는 오늘 이후 예정 기록이 있을 때만 해당한다.
+  - 예측하기: 예정 기록의 상황에 패턴이 있으면 있고, 없으면 없다. 저장 때는 새 기록이 예정일 때, 앱 열기 때는 오늘 이후 예정 기록이 있을 때만 해당하며, 예측할 수 있는 예정 중 가장 빠른 것을 묻는다(결정 c). 예: 내일 예정에는 패턴이 없고 모레 예정에는 있으면 모레 것을 예측한다.
   - 되묻기: 새 일반 기록이 감정 없음, 또는 나쁜 감정+이유 없음이면 있다. 좋은 감정, 나쁜 감정+이유 있음, 예정 기록이면 없다.
-  - 비교하기: 새 기록의 상황에 좋은 감정 기록과 나쁜 감정 기록이(새 기록 포함) 모두 있으면 있다.
-  - 먼저 해 보이기: 새 기록이 나쁜 감정이고, 같은 상황의 다른 기록에 좋은 감정과 함께 적힌 행동이 있으면 있다.
+  - 비교하기: 새 기록의 상황에 좋은 감정의 일반 기록과 나쁜 감정의 일반 기록이(새 기록이 일반 기록이면 포함) 모두 있으면 있다. 예정 기록의 감정은 세지 않는다.
+  - 먼저 해 보이기: 새 기록이 나쁜 감정이고, 같은 상황의 다른 일반 기록에 좋은 감정과 함께 적힌 행동이 있으면 있다. 예정 기록의 행동은 세지 않는다.
   - 가만히 있기: 위가 하나도 없을 때 후보는 `["가만히 있기"]`뿐이다. 다른 후보가 있으면 들어가지 않는다.
   - 앱 열기에서는 따라 하기·예측하기·가만히 있기 말고는 나오지 않는다.
 - [사람] 위 사례대로 일기를 써서 펫이 그 선택을 하는지 본다.
@@ -115,7 +115,7 @@
 
 **18.** API 키는 `.env`에 두고 서버만 읽으며 브라우저로 보내지 않는다.
 - [자동] 임시 `.env`에 `OPENROUTER_API_KEY=TEST-KEY-123`과 `OPENROUTER_MODEL=test/model`을 두고 서버를 띄운다. 모든 API와 정적 파일 응답(헤더 포함)에 `TEST-KEY-123`이 없다.
-- `GET /.env`, `GET /../.env`, `GET /server.py`는 404다. `/api/status`에는 `ai_enabled`(bool)만 있다.
+- `GET /.env`, `GET /../.env`, `GET /server.py`는 404다. `/api/status`는 `ai_enabled`(bool), `notice`, `options` 세 항목만 돌려주고, API 키와 모델 이름은 넣지 않는다.
 
 **19.** `.env`와 저장한 기록 파일은 Git에 올리지 않는다.
 - [자동] `.gitignore`에 `.env`와 `data/`가 있고, 기본 저장 경로는 `data/pet.json`이다.
@@ -188,6 +188,8 @@
 
 모든 함수는 인자로 받은 값만 쓰고 현재 시각이나 파일을 직접 읽지 않는다(`Store`와 `server.py`만 파일을 쓴다). `datetime`과 AI는 인자로 받는다.
 
+**Python 버전:** 이 컴퓨터의 `python3`는 3.9다. 3.10 이상에서만 되는 문법은 쓰지 않는다. 아래의 `str | None` 같은 표기를 코드에 쓰는 파일은 맨 위에 `from __future__ import annotations`를 넣는다.
+
 **자료 모양**
 
 ```python
@@ -214,6 +216,7 @@
  "evidence_ids": ["r1", "r4", "r9"]}
 # pose ∈ POSES = 행동 7가지 + "기본", expression ∈ EXPRESSIONS = 감정 6가지 + "기본"
 # speech·question.text는 1~30자
+# question은 되묻기(kind "emotion" | "reason")와 예측하기(kind "prediction")에만 있고, 나머지 선택은 None이다.
 
 # 결정(Decision)
 {"choice": "따라 하기", "decided_by": "code" | "ai" | "fallback", "reason": "…"}
@@ -261,7 +264,7 @@ class FakeAI:
 
 ```python
 def time_slot_of(hour: int) -> str            # 5–10 아침, 11–16 낮, 17–20 저녁, 21–23·0–4 밤
-def pose_of(action: str | None) -> str        # 6행동 → 같은 이름, "기타"/None → "기본"
+def pose_of(action: str | None) -> str        # 7행동 → 같은 이름, "기타"/None → "기본"
 def build_record(fields: dict, diary: str) -> dict
     # fields: date, situation, time_slot(필수), emotion, action, reason, planned(선택)
     # 반환: id·seq 없는 기록. 빈 reason은 None. 필수 누락·목록 밖 값·날짜 형식(YYYY-MM-DD) 오류는 ValueError(메시지에 항목 이름)
@@ -302,7 +305,8 @@ def save_candidates(records, answers, new_record) -> list[str]
     # new_record는 이미 records에 들어 있다. 반환: 후보(FALLBACK_ORDER 순서). 비면 ["가만히 있기"].
     # 처음 겪는 상황이면 ["되묻기"] 또는 ["가만히 있기"]뿐.
 def open_candidates(records, answers, today: str, time_slot: str) -> list[str]
-    # "예측하기"(오늘 이후 예정 기록), "따라 하기"(time_slot 기록만 센 패턴)만. 없으면 ["가만히 있기"].
+    # "예측하기"(예측할 수 있는 오늘 이후 예정 기록, 결정 c), "따라 하기"(time_slot 기록만 센 패턴)만. 없으면 ["가만히 있기"].
+    # 후보 순서는 save_candidates처럼 FALLBACK_ORDER 순서다.
 def decide(candidates: list[str], ai, context: dict) -> dict
     # 후보 1개 → code. 2개 이상 → ai.choose 1번 호출, 후보 안의 값이면 "ai", 아니면(None·AIError·후보 밖) 폴백.
     # 후보가 비면 ValueError. 반환: Decision 모양.
@@ -318,6 +322,8 @@ def judge(records, answers, *, trigger: str, ai=None, new_record=None,
 def build_reaction(choice, records, answers, *, trigger, new_record=None,
                    today=None, time_slot=None) -> dict
     # 반환: Reaction. 선택별 자세·표정·근거는 결정 e·g에 따른다.
+    # 따라 하기·예측하기의 evidence_ids는 그 패턴의 모든 기록이다(앱 열기의 따라 하기는 지금 시간대 기록만 센 패턴).
+    # 먼저 해 보이기의 자세는 고른 행동의 pose_of이고, evidence_ids에는 그 행동을 좋은 감정과 함께 적은 일반 기록이 들어간다.
 ```
 
 **`pet/store.py`**
@@ -326,7 +332,7 @@ def build_reaction(choice, records, answers, *, trigger, new_record=None,
 class StoreError(Exception): ...
 class Store:
     def __init__(self, path: str | None)   # None이면 메모리만. 파일이 없으면 빈 상태. 깨진 JSON이면 StoreError(파일은 건드리지 않음)
-    records: list[dict]; answers: list[dict]; decisions: list[dict]   # 복사본
+    records: list[dict]; answers: list[dict]; decisions: list[dict]   # 복사본. 돌려받은 목록이나 그 안의 항목을 고쳐도 저장된 내용은 그대로다
     last_seq: int
     def add_record(self, record: dict) -> dict            # id "r{n}", seq 부여 후 즉시 저장, 저장된 기록 반환
     def update_record(self, record_id: str, **changes) -> dict   # 없는 id는 KeyError
@@ -386,9 +392,12 @@ def run_pets(spec: dict, ai, min_match: int = 8) -> dict
 
 ```python
 def build_service(env_path: str, data_path: str, make_ai=make_ai) -> tuple[PetService, bool]
-    # .env 읽기 → make_ai → Store(data_path) → (서비스, ai_enabled)
+    # .env 읽기 → make_ai(env) → Store(data_path) → (서비스, ai_enabled). make_ai에는 env 하나만 넘긴다.
 def make_server(service: PetService, *, ai_enabled: bool, web_dir: str = "web",
                 host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer   # port=0이면 빈 포트(시험용)
+def main() -> None
+    # 인자 없이 부른다. server 모듈의 build_service와 make_server를 부른 뒤 serve_forever()를 부른다.
+    # build_service의 data_path는 data/pet.json이다(앞에 폴더 경로를 붙여도 된다).
 ```
 
 | 요청 | 본문 | 응답 |

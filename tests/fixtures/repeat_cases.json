@@ -1,0 +1,36 @@
+[
+  {
+    "name": "과제 하며 공부",
+    "repeats": true,
+    "entries": [
+      {"diary": "과제를 차분하게 풀었다.", "fields": {"date": "2026-11-02", "situation": "과제", "emotion": "편안", "action": "공부", "time_slot": "밤", "reason": null, "planned": false}},
+      {"diary": "과제 자료를 찾아 정리했다. 마음이 편했다.", "fields": {"date": "2026-11-05", "situation": "과제", "emotion": "편안", "action": "공부", "time_slot": "밤", "reason": null, "planned": false}},
+      {"diary": "과제를 끝까지 공부해서 뿌듯했다.", "fields": {"date": "2026-11-09", "situation": "과제", "emotion": "기쁨", "action": "공부", "time_slot": "밤", "reason": null, "planned": false}}
+    ]
+  },
+  {
+    "name": "알바 뒤 먹기",
+    "repeats": true,
+    "entries": [
+      {"diary": "알바를 마치고 떡볶이를 먹으니 좋았다.", "fields": {"date": "2026-11-03", "situation": "일·알바", "emotion": "기쁨", "action": "먹기", "time_slot": "저녁", "reason": null, "planned": false}},
+      {"diary": "알바 끝나고 국밥을 먹으니 든든하고 편했다.", "fields": {"date": "2026-11-06", "situation": "일·알바", "emotion": "편안", "action": "먹기", "time_slot": "저녁", "reason": null, "planned": false}},
+      {"diary": "알바 뒤에 치킨을 먹고 신났다.", "fields": {"date": "2026-11-10", "situation": "일·알바", "emotion": "기쁨", "action": "먹기", "time_slot": "저녁", "reason": null, "planned": false}}
+    ]
+  },
+  {
+    "name": "쉬는 날 산책",
+    "repeats": true,
+    "entries": [
+      {"diary": "쉬는 날 공원을 걸으니 마음이 놓였다.", "fields": {"date": "2026-11-04", "situation": "휴식", "emotion": "편안", "action": "산책·운동", "time_slot": "낮", "reason": null, "planned": false}},
+      {"diary": "휴일에 강변을 걸었다. 상쾌하고 기뻤다.", "fields": {"date": "2026-11-07", "situation": "휴식", "emotion": "기쁨", "action": "산책·운동", "time_slot": "낮", "reason": null, "planned": false}},
+      {"diary": "쉬면서 동네를 한 바퀴 돌았더니 편안했다.", "fields": {"date": "2026-11-11", "situation": "휴식", "emotion": "편안", "action": "산책·운동", "time_slot": "낮", "reason": null, "planned": false}}
+    ]
+  },
+  {
+    "name": "한 번뿐인 쇼핑",
+    "repeats": false,
+    "entries": [
+      {"diary": "쉬는 날 모자를 하나 샀다. 기분이 좋았다.", "fields": {"date": "2026-11-12", "situation": "휴식", "emotion": "기쁨", "action": "쇼핑", "time_slot": "낮", "reason": null, "planned": false}}
+    ]
+  }
+]

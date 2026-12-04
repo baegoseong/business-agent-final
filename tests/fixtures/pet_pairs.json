@@ -1,0 +1,82 @@
+{
+  "pets": [
+    {
+      "name": "펫 A",
+      "records": [
+        {"date": "2026-11-02", "situation": "과제", "emotion": "편안", "action": "공부", "time_slot": "밤", "reason": null, "planned": false, "diary": "과제를 차분히 풀었다."},
+        {"date": "2026-11-09", "situation": "과제", "emotion": "편안", "action": "공부", "time_slot": "밤", "reason": null, "planned": false, "diary": "과제를 공부하니 마음이 편했다."},
+        {"date": "2026-11-10", "situation": "일·알바", "emotion": "짜증", "action": "먹기", "time_slot": "저녁", "reason": "손님이 몰려서", "planned": false, "diary": "알바가 바빠 짜증 나서 야식을 먹었다."},
+        {"date": "2026-11-12", "situation": "휴식", "emotion": "기쁨", "action": "산책·운동", "time_slot": "낮", "reason": null, "planned": false, "diary": "쉬는 날 걸으니 즐거웠다."},
+        {"date": "2026-11-13", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "준비가 덜 돼서", "planned": false, "diary": "발표가 불안해 폰만 봤다."},
+        {"date": "2026-11-16", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "질문이 걱정돼서", "planned": false, "diary": "시험 걱정에 폰을 놓지 못했다."},
+        {"date": "2026-11-19", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "점수가 걱정돼서", "planned": false, "diary": "점수가 걱정돼 영상만 넘겼다."}
+      ]
+    },
+    {
+      "name": "펫 B",
+      "records": [
+        {"date": "2026-11-03", "situation": "과제", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "마감이 가까워서", "planned": false, "diary": "마감이 무서워 폰만 봤다."},
+        {"date": "2026-11-05", "situation": "일·알바", "emotion": "기쁨", "action": "쇼핑", "time_slot": "저녁", "reason": null, "planned": false, "diary": "알바비를 받아 옷을 샀다."},
+        {"date": "2026-11-07", "situation": "일·알바", "emotion": "기쁨", "action": "쇼핑", "time_slot": "저녁", "reason": null, "planned": false, "diary": "알바 칭찬을 받고 신나서 쇼핑했다."},
+        {"date": "2026-11-11", "situation": "인간관계", "emotion": "기쁨", "action": "사람 만나기", "time_slot": "저녁", "reason": null, "planned": false, "diary": "친구를 만나 즐거웠다."},
+        {"date": "2026-11-15", "situation": "휴식", "emotion": "우울", "action": "눕기·자기", "time_slot": "낮", "reason": "기운이 없어서", "planned": false, "diary": "쉬는 날 우울해서 누워만 있었다."},
+        {"date": "2026-11-17", "situation": "휴식", "emotion": "우울", "action": "눕기·자기", "time_slot": "낮", "reason": "잠을 설쳐서", "planned": false, "diary": "가라앉은 기분으로 낮잠을 잤다."},
+        {"date": "2026-11-20", "situation": "발표·시험", "emotion": "편안", "action": "공부", "time_slot": "낮", "reason": null, "planned": false, "diary": "시험 공부를 하니 마음이 놓였다."},
+        {"date": "2026-11-23", "situation": "발표·시험", "emotion": "편안", "action": "공부", "time_slot": "낮", "reason": null, "planned": false, "diary": "발표 연습을 하고 안심했다."},
+        {"date": "2026-11-26", "situation": "발표·시험", "emotion": "편안", "action": "공부", "time_slot": "낮", "reason": null, "planned": false, "diary": "요점을 정리하니 차분해졌다."}
+      ]
+    }
+  ],
+  "diaries": [
+    {
+      "diary": "과제를 공부하며 보냈다. 마음이 편했다.",
+      "fields": {"date": "2026-12-01", "situation": "과제", "emotion": "편안", "action": "공부", "time_slot": "밤", "reason": null, "planned": false},
+      "expected": {"펫 A": "따라 하기", "펫 B": "비교하기"}
+    },
+    {
+      "diary": "알바를 마치고 기분 좋게 쇼핑했다.",
+      "fields": {"date": "2026-12-01", "situation": "일·알바", "emotion": "기쁨", "action": "쇼핑", "time_slot": "저녁", "reason": null, "planned": false},
+      "expected": {"펫 A": "비교하기", "펫 B": "따라 하기"}
+    },
+    {
+      "diary": "다음 주 아침에 발표가 있다.",
+      "fields": {"date": "2026-12-10", "situation": "발표·시험", "emotion": null, "action": null, "time_slot": "아침", "reason": null, "planned": true},
+      "expected": {"펫 A": "예측하기", "펫 B": "예측하기"}
+    },
+    {
+      "diary": "다음 주에 과제 마감이 있다.",
+      "fields": {"date": "2026-12-08", "situation": "과제", "emotion": null, "action": null, "time_slot": "낮", "reason": null, "planned": true},
+      "expected": {"펫 A": "가만히 있기", "펫 B": "가만히 있기"}
+    },
+    {
+      "diary": "쉬는 날 폰을 봤다.",
+      "fields": {"date": "2026-12-02", "situation": "휴식", "emotion": null, "action": "폰 보기", "time_slot": "낮", "reason": null, "planned": false},
+      "expected": {"펫 A": "되묻기", "펫 B": "되묻기"}
+    },
+    {
+      "diary": "쉬는 날인데 아무것도 하기 싫어 우울해서 누워 있었다.",
+      "fields": {"date": "2026-12-02", "situation": "휴식", "emotion": "우울", "action": "눕기·자기", "time_slot": "낮", "reason": "아무것도 하기 싫어서", "planned": false},
+      "expected": {"펫 A": "먼저 해 보이기", "펫 B": "따라 하기"}
+    },
+    {
+      "diary": "발표를 망칠까 봐 불안해서 폰만 봤다.",
+      "fields": {"date": "2026-12-02", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "발표를 망칠까 봐", "planned": false},
+      "expected": {"펫 A": "따라 하기", "펫 B": "먼저 해 보이기"}
+    },
+    {
+      "diary": "친구 때문에 짜증 나서 과자를 먹었다.",
+      "fields": {"date": "2026-12-02", "situation": "인간관계", "emotion": "짜증", "action": "먹기", "time_slot": "저녁", "reason": null, "planned": false},
+      "expected": {"펫 A": "되묻기", "펫 B": "되묻기"}
+    },
+    {
+      "diary": "약속이 갑자기 깨져 짜증 나서 폰을 봤다.",
+      "fields": {"date": "2026-12-03", "situation": "인간관계", "emotion": "짜증", "action": "폰 보기", "time_slot": "저녁", "reason": "약속이 갑자기 깨져서", "planned": false},
+      "expected": {"펫 A": "가만히 있기", "펫 B": "먼저 해 보이기"}
+    },
+    {
+      "diary": "은행 일을 보고 돌아오며 걸으니 편안했다.",
+      "fields": {"date": "2026-12-03", "situation": "기타", "emotion": "편안", "action": "산책·운동", "time_slot": "낮", "reason": null, "planned": false},
+      "expected": {"펫 A": "가만히 있기", "펫 B": "가만히 있기"}
+    }
+  ]
+}
