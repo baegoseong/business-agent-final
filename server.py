@@ -1,0 +1,196 @@
+"""'나를 비추는 가상 펫' 서버. `python3 server.py`로 시작한다."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import traceback
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
+
+from pet.ai_client import make_ai
+from pet.constants import (
+    ACTIONS,
+    AI_NOTICE,
+    EMOTIONS,
+    EXPRESSIONS,
+    POSES,
+    SITUATIONS,
+    TIME_SLOTS,
+)
+from pet.env import load_env
+from pet.service import PetService
+from pet.store import Store, StoreError
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+HOST = "127.0.0.1"
+PORT = 8000
+MAX_BODY_BYTES = 1_000_000
+JSON_TYPE = "application/json; charset=utf-8"
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+}
+
+
+def build_service(env_path: str, data_path: str, make_ai=make_ai) -> tuple[PetService, bool]:
+    """API 키는 여기(서버)에서만 읽는다."""
+    ai = make_ai(load_env(env_path))
+    return PetService(Store(data_path), ai), ai is not None
+
+
+def status_payload(ai_enabled: bool) -> dict:
+    return {
+        "ai_enabled": ai_enabled,
+        "notice": AI_NOTICE if ai_enabled else None,
+        "options": {
+            "situations": SITUATIONS,
+            "emotions": EMOTIONS,
+            "actions": ACTIONS,
+            "time_slots": TIME_SLOTS,
+            "poses": POSES,
+            "expressions": EXPRESSIONS,
+        },
+    }
+
+
+def static_file(web_dir: str, request_path: str) -> str | None:
+    """web 폴더 안의 파일만 찾는다. 점으로 시작하는 이름은 주지 않는다."""
+    parts = [p for p in unquote(request_path).split("/") if p] or ["index.html"]
+    if any(p.startswith(".") or "\\" in p or "\0" in p for p in parts):
+        return None
+    root = os.path.realpath(web_dir)
+    full = os.path.realpath(os.path.join(root, *parts))
+    if not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return None
+    return full
+
+
+def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
+    def post_extract(body):
+        return service.extract(body.get("diary"), datetime.now())
+
+    def post_record(body):
+        return service.save_record(body.get("fields"), body.get("diary"), datetime.now())
+
+    def post_open(body):
+        return service.open_app(datetime.now())
+
+    def post_prediction(body):
+        return {"answer": service.answer_prediction(
+            body.get("situation"), body.get("action"), body.get("planned_record_id"),
+            body.get("answer"), datetime.now(),
+        )}
+
+    def post_clarify(body):
+        return {"record": service.answer_clarify(
+            body.get("record_id"), body.get("field"), body.get("value"), datetime.now(),
+        )}
+
+    routes = {
+        "/api/extract": post_extract,
+        "/api/records": post_record,
+        "/api/open": post_open,
+        "/api/answers/prediction": post_prediction,
+        "/api/answers/clarify": post_clarify,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "VirtualPet"
+        sys_version = ""
+
+        def log_message(self, format, *args):
+            pass
+
+        def _path(self) -> str:
+            return self.path.split("?", 1)[0].split("#", 1)[0]
+
+        def _send(self, status: int, content_type: str, data: bytes) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _send_json(self, status: int, payload: dict) -> None:
+            self._send(status, JSON_TYPE, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+        def _run(self, work) -> None:
+            try:
+                status, payload = 200, work()
+            except ValueError as error:
+                status, payload = 400, {"error": str(error)}
+            except Exception:
+                traceback.print_exc()
+                status, payload = 500, {"error": "서버에서 문제가 생겼어요."}
+            self._send_json(status, payload)
+
+        def _read_body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= length <= MAX_BODY_BYTES:
+                raise ValueError("요청이 너무 커요.")
+            raw = self.rfile.read(length) if length else b""
+            body = json.loads(raw.decode("utf-8")) if raw else {}
+            if not isinstance(body, dict):
+                raise ValueError("요청 본문은 JSON 객체여야 해요.")
+            return body
+
+        def do_GET(self):
+            path = self._path()
+            if path == "/api/status":
+                self._send_json(200, status_payload(ai_enabled))
+            elif path == "/api/patterns":
+                self._run(lambda: {"patterns": service.known_patterns()})
+            else:
+                found = static_file(web_dir, path)
+                if found is None:
+                    self._send_json(404, {"error": "없는 주소예요."})
+                    return
+                with open(found, "rb") as stream:
+                    data = stream.read()
+                extension = os.path.splitext(found)[1]
+                self._send(200, CONTENT_TYPES.get(extension, "application/octet-stream"), data)
+
+        def do_POST(self):
+            action = routes.get(self._path())
+            if action is None:
+                try:
+                    self._read_body()  # 본문을 읽고 답해야 연결이 끊기지 않는다.
+                except ValueError:
+                    pass
+                self._send_json(404, {"error": "없는 주소예요."})
+                return
+            self._run(lambda: action(self._read_body()))
+
+    return Handler
+
+
+def make_server(service: PetService, *, ai_enabled: bool, web_dir: str = "web",
+                host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
+    """port=0이면 빈 포트를 쓴다."""
+    return ThreadingHTTPServer((host, port), _make_handler(service, ai_enabled, web_dir))
+
+
+def main() -> None:
+    try:
+        service, ai_enabled = build_service(
+            os.path.join(BASE_DIR, ".env"), os.path.join(BASE_DIR, "data", "pet.json"),
+        )
+    except StoreError as error:
+        sys.exit(f"저장 파일을 읽을 수 없어요. 파일은 그대로 두었어요.\n{error}")
+    server = make_server(service, ai_enabled=ai_enabled, web_dir=os.path.join(BASE_DIR, "web"))
+    mode = "AI 사용" if ai_enabled else "AI 없이 직접 고르는 모드"
+    print(f"http://{HOST}:{PORT} 를 브라우저에서 열어 주세요. ({mode}, 끄려면 Ctrl+C)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+
+
+if __name__ == "__main__":
+    main()

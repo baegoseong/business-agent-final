@@ -1,0 +1,109 @@
+"""기록, 답변, 선택 이유를 JSON 파일에 저장한다."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import tempfile
+import threading
+
+KINDS = ("records", "answers", "decisions")
+
+
+class StoreError(Exception):
+    """저장 파일을 읽을 수 없다."""
+
+
+class Store:
+    def __init__(self, path: str | None):
+        """path가 None이면 메모리에만 둔다. 파일이 없으면 빈 상태로 시작한다."""
+        self.path = path
+        self._lock = threading.RLock()
+        self._data = {kind: [] for kind in KINDS}
+        if path is not None and os.path.exists(path):
+            self._data = self._load(path)
+
+    @staticmethod
+    def _load(path: str) -> dict:
+        try:
+            with open(path, encoding="utf-8") as stream:
+                data = json.load(stream)
+        except (OSError, ValueError) as error:
+            raise StoreError(f"{path}: {error}") from error
+        valid = isinstance(data, dict) and all(
+            isinstance(data.get(kind), list) and all(isinstance(item, dict) for item in data[kind])
+            for kind in KINDS
+        )
+        if not valid:
+            raise StoreError(f"{path}: 저장 파일의 모양이 아니에요.")
+        return data
+
+    def _commit(self, data: dict) -> None:
+        """임시 파일에 다 쓴 뒤 바꿔 넣는다. 성공해야 메모리에도 반영한다."""
+        if self.path is not None:
+            folder = os.path.dirname(os.path.abspath(self.path))
+            os.makedirs(folder, exist_ok=True)
+            handle, temp_path = tempfile.mkstemp(prefix=".pet-", suffix=".tmp", dir=folder)
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                    json.dump(data, stream, ensure_ascii=False, indent=2)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temp_path, self.path)
+            finally:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+        self._data = data
+
+    def _append(self, kind: str, item: dict) -> dict:
+        data = dict(self._data)
+        data[kind] = self._data[kind] + [copy.deepcopy(item)]
+        self._commit(data)
+        return copy.deepcopy(item)
+
+    def _copy(self, kind: str) -> list[dict]:
+        with self._lock:
+            return copy.deepcopy(self._data[kind])
+
+    @property
+    def records(self) -> list[dict]:
+        return self._copy("records")
+
+    @property
+    def answers(self) -> list[dict]:
+        return self._copy("answers")
+
+    @property
+    def decisions(self) -> list[dict]:
+        return self._copy("decisions")
+
+    @property
+    def last_seq(self) -> int:
+        with self._lock:
+            return max((r.get("seq", 0) for r in self._data["records"]), default=0)
+
+    def add_record(self, record: dict) -> dict:
+        with self._lock:
+            seq = self.last_seq + 1
+            return self._append("records", {**record, "id": f"r{seq}", "seq": seq})
+
+    def update_record(self, record_id: str, **changes) -> dict:
+        with self._lock:
+            records = copy.deepcopy(self._data["records"])
+            for record in records:
+                if record["id"] == record_id:
+                    record.update(copy.deepcopy(changes))
+                    self._commit({**self._data, "records": records})
+                    return copy.deepcopy(record)
+            raise KeyError(record_id)
+
+    def add_answer(self, answer: dict) -> dict:
+        with self._lock:
+            number = len(self._data["answers"]) + 1
+            return self._append("answers", {**answer, "id": f"a{number}"})
+
+    def add_decision(self, decision: dict) -> dict:
+        with self._lock:
+            number = len(self._data["decisions"]) + 1
+            return self._append("decisions", {**decision, "id": f"d{number}"})
