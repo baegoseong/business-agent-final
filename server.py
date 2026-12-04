@@ -160,6 +160,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
                 self._send_json(200, status_payload(ai_enabled))
             elif path == "/api/patterns":
                 self._run(lambda: {"patterns": service.known_patterns()})
+            elif path == "/api/history":
+                self._run(lambda: {"records": service.history()})
             else:
                 found = static_file(web_dir, path)
                 if found is None:

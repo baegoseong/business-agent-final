@@ -7,6 +7,8 @@ from datetime import datetime
 
 from .constants import ACTIONS, EMOTIONS, LINE_MAX, SITUATIONS, TIME_SLOTS
 
+QUOTE_MAX = 100  # 장면 하나에 옮겨 적는 일기 구절 길이
+
 
 def clean_line(value) -> str | None:
     """장면 말풍선은 1~30자 글만 받는다. 아니면 버린다."""
@@ -14,6 +16,17 @@ def clean_line(value) -> str | None:
         return None
     value = value.strip()
     return value if 0 < len(value) <= LINE_MAX else None
+
+
+def clean_quote(value, diary: str) -> str | None:
+    """일기에 실제로 있는 구절만 받는다. AI가 고쳐 쓰거나 지어낸 말은 버린다."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip().strip("\"'“”‘’").strip()
+    for candidate in (value, value.rstrip(" .,!?…~")):  # 끝에 덧붙인 문장 부호는 눈감아 준다
+        if 1 < len(candidate) <= QUOTE_MAX and candidate in diary:
+            return candidate
+    return None
 
 
 def time_slot_of(hour: int) -> str:
@@ -79,4 +92,7 @@ def build_record(fields: dict, diary: str) -> dict:
     line = clean_line(fields.get("line"))
     if line:
         record["line"] = line
+    quote = clean_quote(fields.get("quote"), diary)
+    if quote:
+        record["quote"] = quote
     return record

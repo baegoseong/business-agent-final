@@ -4,11 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>나를 비추는 가상 펫</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Jua&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>나를 비추는 가상 펫</h1>
+    <div class="top">
+      <h1>나를 비추는 가상 펫</h1>
+      <button type="button" id="change-pet" aria-expanded="false" aria-controls="chooser">펫 바꾸기</button>
+    </div>
     <nav>
       <button type="button" class="tab" data-tab="write">일기 쓰기</button>
       <button type="button" class="tab" data-tab="room">펫 방</button>
@@ -19,24 +25,58 @@
   <main>
     <p id="error" class="error" role="alert" hidden></p>
 
+    <div id="chooser" class="chooser" hidden>
+      <h2>거울에 비출 펫을 골라 주세요</h2>
+      <p class="sub">자세와 표정은 어느 펫이든 같아요. 언제든 바꿀 수 있어요.</p>
+      <div id="pets" class="pets"></div>
+    </div>
+
     <section id="view-write" hidden>
       <p id="notice" class="notice" hidden></p>
       <label class="field">날짜
         <input type="date" id="date">
       </label>
       <label class="field">일기
-        <textarea id="diary" rows="6" placeholder="오늘 있었던 일, 기분, 한 행동을 자유롭게 써 주세요. 앞으로 있을 일도 괜찮아요."></textarea>
+        <textarea id="diary" rows="7" placeholder="오늘 있었던 일, 기분, 한 행동을 자유롭게 써 주세요. 앞으로 있을 일도 괜찮아요."></textarea>
       </label>
       <button type="button" id="tell" class="primary" disabled>펫에게 들려주기</button>
       <p id="tell-status" class="notice" role="status" hidden></p>
     </section>
 
     <section id="view-room">
-      <p id="choice" class="hint"></p>
-      <p id="bubble" class="bubble">…</p>
-      <div id="pet" class="pet-stage"></div>
-      <div id="question" class="question"></div>
-      <div id="understood" class="card" hidden></div>
+      <div class="reflection">
+        <div class="me">
+          <p id="when" class="when"></p>
+          <p id="words" class="words"></p>
+          <div id="tags" class="chips"></div>
+          <p id="felt-because" class="sub" hidden></p>
+          <button type="button" id="go-write" class="primary" hidden>일기 쓰러 가기</button>
+        </div>
+        <div class="mirror-wrap">
+          <div class="mirror">
+            <div id="pet" class="pet-stage"></div>
+            <p id="bubble" class="bubble" aria-live="polite">…</p>
+          </div>
+          <button type="button" id="to-reaction" hidden>펫이 건넨 말 보기</button>
+        </div>
+      </div>
+
+      <div id="strip-box" hidden>
+        <h2 id="strip-title"></h2>
+        <ol id="strip" class="strip"></ol>
+        <p id="planned-note" class="sub" hidden></p>
+        <div class="actions">
+          <button type="button" id="replay">다시 보기</button>
+          <button type="button" id="wrong" hidden>틀렸어</button>
+        </div>
+      </div>
+
+      <div id="reply" class="reply" hidden>
+        <p id="choice" class="choice"></p>
+        <p id="choice-why" class="sub"></p>
+        <div id="question" class="question"></div>
+      </div>
+
       <div id="evidence"></div>
       <div id="preview" hidden></div>
     </section>
@@ -46,6 +86,7 @@
     </section>
   </main>
 
+  <script src="pets.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

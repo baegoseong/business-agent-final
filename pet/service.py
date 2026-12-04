@@ -189,6 +189,10 @@ class PetService:
                 return {"understood": False, "reason": "unclear"}
         return {"understood": True, "record": self.answer_clarify(record_id, field, value, now)}
 
+    def history(self) -> list[dict]:
+        """저장한 장면 전부. 화면이 지난 모습을 다시 그리는 데 쓴다."""
+        return self.store.records
+
     def known_patterns(self) -> list[dict]:
         records = self.store.records
         by_id = {r["id"]: r for r in records}

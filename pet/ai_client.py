@@ -19,27 +19,34 @@ HTTP_HINTS = {
     429: "호출 한도를 넘었거나 혼잡합니다",
 }
 
-def _scene(situation, emotion, action, time_slot, reason, line, planned=False) -> dict:
+def _scene(situation, emotion, action, time_slot, reason, line, quote, planned=False) -> dict:
     return {"situation": situation, "emotion": emotion, "action": action, "time_slot": time_slot,
-            "reason": reason, "planned": planned, "line": line}
+            "reason": reason, "planned": planned, "line": line, "quote": quote}
 
 
 # 지시문에 넣는 보기. 일기를 어떻게 장면으로 나누는지 보여 준다.
 _EXAMPLES = (
     ("팀플 자료가 또 안 옴. 하 개빡쳐서 치킨 시켜 먹음", [
-        _scene("과제", "짜증", "먹기", None, "팀플 자료가 또 안 와서", "자료가 또 안 와? 치킨이다!"),
+        _scene("과제", "짜증", "먹기", None, "팀플 자료가 또 안 와서", "자료가 또 안 와? 치킨이다!",
+               "하 개빡쳐서 치킨 시켜 먹음"),
     ]),
     ("아침부터 비 와서 처졌는데 알바에서 진상 손님 때문에 열받음. 집 와서 설거지하고 좀 걸으니까 풀렸다", [
-        _scene("기타", "우울", None, "아침", "비가 와서", "비 오니까 축 처진다…"),
-        _scene("일·알바", "짜증", None, None, "진상 손님 때문에", "진상 손님, 진짜 열받아!"),
-        _scene("일·알바", "편안", "청소·정리", None, "설거지해서", "설거지하니까 좀 낫다."),
-        _scene("일·알바", "편안", "산책·운동", None, "좀 걸어서", "걸으니까 풀리네."),
+        _scene("기타", "우울", None, "아침", "비가 와서", "비 오니까 축 처진다…",
+               "아침부터 비 와서 처졌는데"),
+        _scene("일·알바", "짜증", None, None, "진상 손님 때문에", "진상 손님, 진짜 열받아!",
+               "알바에서 진상 손님 때문에 열받음"),
+        _scene("일·알바", "편안", "청소·정리", None, "설거지해서", "설거지하니까 좀 낫다.",
+               "집 와서 설거지하고"),
+        _scene("일·알바", "편안", "산책·운동", None, "좀 걸어서", "걸으니까 풀리네.",
+               "좀 걸으니까 풀렸다"),
     ]),
     ("내일 발표인데 벌써부터 떨려", [
-        _scene("발표·시험", "불안", None, None, "내일 발표라서", "내일 발표라니 떨려…", planned=True),
+        _scene("발표·시험", "불안", None, None, "내일 발표라서", "내일 발표라니 떨려…",
+               "내일 발표인데 벌써부터 떨려", planned=True),
     ]),
     ("저녁에 한강 한 바퀴 걸었다", [
-        _scene("휴식", None, "산책·운동", "저녁", None, "한강 한 바퀴 걷자!"),
+        _scene("휴식", None, "산책·운동", "저녁", None, "한강 한 바퀴 걷자!",
+               "저녁에 한강 한 바퀴 걸었다"),
     ]),
 )
 _EXAMPLE_TEXT = "\n".join(
@@ -56,7 +63,7 @@ EXTRACT_PROMPT = f"""너는 사용자를 따라 하는 가상 펫이다. 사용�
 - 여러 행동 끝에 한 기분이 생겼으면 행동마다 장면을 만들고 모두 그 기분을 적는다.
 - 장면은 1~{MAX_SCENES}개다. 더 많으면 비슷한 것을 합친다. 마지막 장면은 일기의 마지막 상태다.
 
-장면마다 아래 7개의 키를 모두 넣는다. 목록이 있는 값은 목록의 글자를 그대로 쓴다.
+장면마다 아래 8개의 키를 모두 넣는다. 목록이 있는 값은 목록의 글자를 그대로 쓴다.
 
 "situation": {json.dumps(SITUATIONS, ensure_ascii=False)}
   그 장면이 무엇 때문인지 항상 하나를 고른다.
@@ -90,6 +97,9 @@ EXTRACT_PROMPT = f"""너는 사용자를 따라 하는 가상 펫이다. 사용�
 
 "line": 펫이 그 장면을 따라 하며 하는 혼잣말. 반말 한 문장, {LINE_MAX}자 이하.
   일기에 없는 일은 말하지 않고, 충고나 평가를 하지 않는다.
+
+"quote": 그 장면이 적힌 부분을 일기에서 글자 하나 바꾸지 않고 그대로 옮긴다. 맞춤법도 고치지 않는다.
+  옮길 부분이 없으면 null.
 
 예)
 {_EXAMPLE_TEXT}
