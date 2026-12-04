@@ -9,6 +9,12 @@ const SCENE_MS = 2200;
 const MIRROR_CHOICES = ["비교하기", "되묻기", "가만히 있기"];
 const GOOD = ["기쁨", "편안"];
 const BAD = ["불안", "우울", "짜증", "피곤"];
+const MOODS = [...GOOD, ...BAD];
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+// 감정에 치는 색연필 동그라미
+const CIRCLE = `<svg viewBox="0 0 50 28" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M28 3C11 1 2 8 3 15c1 8 13 11 24 10 12-1 21-5 20-13C46 5 35 2 20 5"/></svg>`;
+const narrow = window.matchMedia("(max-width: 600px)");
 const FEELING_LINES = {
   "기쁨": "기뻤구나!",
   "편안": "편안했구나.",
@@ -81,12 +87,12 @@ function localToday() {
 
 function dayName(date) {
   const [year, month, day] = date.split("-").map(Number);
-  const short = `${month}월 ${day}일`;
+  const short = `${month}월 ${day}일 ${WEEK[new Date(year, month - 1, day).getDay()]}요일`;
   return year === new Date().getFullYear() ? short : `${year}년 ${short}`;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const draw = (pose, expression) => petSvg(pose, expression, state.pet);
+const draw = (pose, expression, view) => petSvg(pose, expression, state.pet, view);
 
 async function loadRecords() {
   const { records } = await api("/api/history");
@@ -127,10 +133,17 @@ function renderChooser() {
     const choice = button("", () => choosePet(kind));
     choice.className = "pet-choice";
     choice.setAttribute("aria-pressed", String(kind === state.pet));
-    choice.innerHTML = petSvg("기본", "기쁨", kind);
+    choice.innerHTML = petSvg("기본", "기쁨", kind, "card");
     choice.append(el("span", pet.name));
     box.append(choice);
   });
+}
+
+// 고른 펫이 나오는 고정된 자리: 얼굴 단추, 대화창 이름표, 빈 일기장.
+function renderPetBadges() {
+  $("#pet-face").innerHTML = petSvg("기본", "편안", state.pet, "face");
+  $("#pet-name").textContent = PETS[state.pet].name;
+  $("#blank-pet").innerHTML = draw("기본", "기본");
 }
 
 function choosePet(kind) {
@@ -142,6 +155,7 @@ function choosePet(kind) {
   }
   toggleChooser(false);
   renderChooser();
+  renderPetBadges();
   renderRoomView();
   renderEvidence();
   if (state.options && !$("#preview").hidden) renderPreview();
@@ -216,7 +230,7 @@ async function deleteDiary() {
   }
 }
 
-/* ---------- 펫 방 ---------- */
+/* ---------- 나의 펫 ---------- */
 
 const sceneSpeech = (record) => record.line || FEELING_LINES[record.emotion]
   || (record.planned ? "그럴 예정이구나." : "그랬구나.");
@@ -251,30 +265,52 @@ function setRoom(scenes, result, fresh) {
   renderEvidence();
 }
 
-function chip(text, mood) {
-  const node = el("span", text, "chip");
-  if (mood !== undefined) node.dataset.mood = mood || "없음";
-  return node;
+// 기분 여섯 가지 중 그 장면의 것에 동그라미를 친다.
+function renderMoods(box, emotion) {
+  box.replaceChildren(el("span", "기분", "moods-title"));
+  MOODS.forEach((mood) => {
+    const item = el("span", mood, "mood");
+    if (mood === emotion) {
+      item.classList.add("circled");
+      item.insertAdjacentHTML("beforeend", CIRCLE);
+    }
+    box.append(item);
+  });
+  box.setAttribute("aria-label", emotion ? `기분: ${emotion}` : "기분: 아직 모름");
 }
 
-// 거울 옆: 그때의 내가 쓴 말
-function renderMe(record) {
+// 원고지: 한 칸에 한 글자.
+function renderManuscript(text) {
+  const box = $("#words");
+  const chars = [...text.replace(/\s+/g, " ").trim()];
+  const columns = narrow.matches ? 11 : 16;
+  box.style.setProperty("--columns", columns);
+  box.replaceChildren(el("span", text, "sr-only"));
+  const total = Math.ceil(chars.length / columns) * columns;
+  for (let i = 0; i < total; i += 1) {
+    const cell = el("span", chars[i] || "", "cell");
+    cell.setAttribute("aria-hidden", "true");
+    box.append(cell);
+  }
+}
+
+// 그림일기의 날짜, 기분, 내가 쓴 말
+function renderPage(record) {
   const empty = !record;
   $("#when").textContent = empty
-    ? "아직 비친 모습이 없어요"
+    ? "아직 그린 날이 없어요"
     : record.planned
-      ? `${dayName(record.date)}, 앞둔 일을 적은 나`
-      : `${dayName(record.date)} ${record.time_slot}의 나`;
+      ? `${dayName(record.date)}, 앞둔 일`
+      : `${dayName(record.date)} ${record.time_slot}`;
+  renderMoods($("#moods"), empty ? null : record.emotion);
   const words = $("#words");
-  words.textContent = empty ? "오늘을 들려주면 여기에 그때의 내가 비쳐요." : (record.quote || record.diary);
-  words.classList.toggle("hint-words", empty);
-  const tags = $("#tags");
-  tags.replaceChildren();
-  if (!empty) {
-    tags.append(chip(record.emotion || "감정은 아직 모름", record.emotion));
-    tags.append(chip(record.action || "한 일은 없음"));
-    tags.append(chip(record.situation));
-  }
+  words.classList.toggle("plain", empty);
+  if (empty) words.replaceChildren("오늘을 들려주면 여기에 그림일기가 생겨요.");
+  else renderManuscript(record.quote || record.diary);
+  $("#what").textContent = empty
+    ? ""
+    : [record.situation, record.action || "한 일은 없음", record.emotion ? null : "기분은 아직 몰라요"]
+      .filter(Boolean).join(", ");
   const because = $("#felt-because");
   because.textContent = !empty && record.reason ? `이유: ${record.reason}` : "";
   because.hidden = !because.textContent;
@@ -306,7 +342,7 @@ function renderMirror() {
     speech = sceneSpeech(record);
   }
   const stage = $("#pet");
-  const next = draw(pose, expression);
+  const next = draw(pose, expression, "page");
   if (stage.dataset.drawn !== next) {
     stage.dataset.drawn = next;
     stage.innerHTML = next;
@@ -322,29 +358,27 @@ function renderStrip() {
   $("#strip-box").hidden = !scenes.length;
   if (!scenes.length) return;
   const day = dayName(scenes[0].date);
-  $("#strip-title").textContent = fresh ? `${day}의 컷` : `지난번에 들려준 ${day}의 컷`;
+  $("#strip-title").textContent = fresh ? `${day}의 장면` : `지난번에 들려준 ${day}`;
   const strip = $("#strip");
   strip.replaceChildren();
   scenes.forEach((record, index) => {
-    const cut = button("", () => {
+    const slot = button("", () => {
       state.run += 1;
       state.playing = false;
       state.view = index;
       renderRoomView();
     });
-    cut.className = "cut";
-    cut.dataset.mood = record.emotion || "없음";
-    cut.setAttribute("aria-pressed", String(view === index));
-    const picture = el("span", null, "cut-pet");
-    picture.innerHTML = draw(record.action, record.emotion);
-    cut.append(
+    slot.className = "slot";
+    slot.setAttribute("aria-pressed", String(view === index));
+    const picture = el("span", null, "slot-picture");
+    picture.innerHTML = draw(record.action, record.emotion, "card");
+    slot.append(
       picture,
-      el("span", `${record.planned ? "앞둔 일" : record.time_slot}, ${record.emotion || "감정 모름"}`, "cut-mood"),
-      el("span", record.action || record.situation, "cut-what"),
+      el("span", `${record.planned ? "앞둔 일" : record.time_slot}, ${record.emotion || "감정 모름"}`, "slot-mood"),
+      el("span", record.action || record.situation, "slot-what"),
     );
-    if (record.quote) cut.append(el("span", record.quote, "cut-words"));
     const item = document.createElement("li");
-    item.append(cut);
+    item.append(slot);
     strip.append(item);
   });
 
@@ -362,7 +396,7 @@ function renderRoomView() {
   const { scenes, result, view, playing } = state;
   const basis = result && result.record;
   const shown = view !== null ? scenes[view] : (basis || scenes[mainIndex(scenes)]);
-  renderMe(shown);
+  renderPage(shown);
   renderMirror();
   renderStrip();
   $("#to-reaction").hidden = !(result && view !== null && !playing);
@@ -413,7 +447,7 @@ function renderQuestion(question) {
 
   if (question.kind === "prediction") {
     for (const answer of ["맞아", "아니야"]) {
-      box.append(button(answer, async () => {
+      const option = button(answer, async () => {
         showError(null);
         const controls = box.querySelectorAll("button");
         controls.forEach((c) => { c.disabled = true; });
@@ -430,7 +464,9 @@ function renderQuestion(question) {
           controls.forEach((c) => { c.disabled = false; });
           showError(error);
         }
-      }));
+      });
+      option.className = "btn option";
+      box.append(option);
     }
     return;
   }
@@ -469,6 +505,7 @@ function renderQuestion(question) {
     reply.disabled = false;
   };
   const reply = button("답하기", submit);
+  reply.className = "btn";
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) submit();
   });
@@ -499,21 +536,21 @@ function pastRow(items) {
   const row = el("div", null, "past-row");
   items.forEach((item) => {
     const card = el("figure", null, "past");
-    card.dataset.mood = item.emotion || "없음";
-    const picture = el("div", null, "past-pet");
-    picture.innerHTML = draw(item.action, item.emotion);
+    const picture = el("div", null, "past-picture");
+    picture.innerHTML = draw(item.action, item.emotion, "card");
+    const mood = el("span", item.emotion ? `그 뒤 ${item.emotion}` : "감정 모름", "past-mood");
+    if (item.emotion) {
+      mood.classList.add("circled");
+      mood.insertAdjacentHTML("beforeend", CIRCLE);
+    }
     const caption = document.createElement("figcaption");
-    caption.append(
-      el("span", dayName(item.date), "past-date"),
-      el("span", item.emotion ? `그 뒤 ${item.emotion}` : "감정 모름", "past-mood"),
-      el("span", item.quote || item.diary, "past-words"),
-    );
+    caption.append(mood, el("span", item.quote || item.diary, "past-words"));
     if (item.quote) {
       const whole = document.createElement("details");
       whole.append(el("summary", "일기 전체"), el("p", item.diary, "diary"));
       caption.append(whole);
     }
-    card.append(picture, caption);
+    card.append(el("div", dayName(item.date), "past-date"), picture, caption);
     row.append(card);
   });
   return row;
@@ -556,7 +593,7 @@ function renderPreview() {
   preview.hidden = false;
 }
 
-/* ---------- 펫이 아는 나 ---------- */
+/* ---------- 기록 ---------- */
 
 async function loadPatterns() {
   const box = $("#patterns");
@@ -607,6 +644,10 @@ async function start() {
 
   const chosen = storedPet();
   if (chosen) state.pet = chosen;
+  $("#today").textContent = new Date().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "long" });
+  renderMoods($("#blank-moods"), null);
+  narrow.addEventListener("change", renderRoomView);
+  renderPetBadges();
   renderChooser();
   toggleChooser(!chosen);
   renderRoomView();

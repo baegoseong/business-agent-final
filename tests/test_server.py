@@ -93,7 +93,7 @@ class PageTest(ServerCase):
         status, _, body = self.request("GET", "/")
         self.assertEqual(status, 200)
         page = body.decode("utf-8")
-        for tab in ("일기 쓰기", "펫 방", "펫이 아는 나"):
+        for tab in ("일기 쓰기", "나의 펫", "기록"):
             self.assertIn(tab, page)
 
     def test_script_and_style_are_served(self):

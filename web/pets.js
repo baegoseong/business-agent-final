@@ -1,6 +1,6 @@
 "use strict";
 
-/* 펫 그림: 4마리 × 9자세 × 7표정. 자세와 표정은 같고 귀, 꼬리, 털색만 다르다. */
+/* 펫 그림: 4마리 × 9자세 × 7표정과 그림일기의 겨울 배경. 자세와 표정은 같고 귀, 꼬리, 털색만 다르다. */
 
 const PETS = {
   dog: { name: "강아지", fur: "#ffd79a", inner: "#c9854f", muzzle: "#fff3df" },
@@ -78,7 +78,11 @@ const TAILS = {
 
 const petStyle = (kind) => `--fur:${PETS[kind].fur};--inner:${PETS[kind].inner};--muzzle:${PETS[kind].muzzle}`;
 
-const head = (kind, face, x, y, tilt = 0) => `
+// 겨울이라 목도리를 두른다.
+const SCARF = `<path class="scarf" d="M-31,33 Q0,50 31,33 L33,45 Q0,64 -33,45 Z"/>
+  <path class="scarf" d="M13,51 l6,22 l13,-3 l-7,-23 Z"/>`;
+
+const head = (kind, face, x, y, tilt = 0, scarf = true) => `
   <g transform="translate(${x},${y}) rotate(${tilt})">
     ${EARS[kind].back || ""}
     <circle class="skin" r="44"/>
@@ -86,6 +90,7 @@ const head = (kind, face, x, y, tilt = 0) => `
     ${EARS[kind].front || ""}
     <ellipse class="ink" cx="0" cy="6" rx="4.5" ry="3.2"/>
     ${face}
+    ${scarf ? SCARF : ""}
   </g>`;
 
 const body = (kind) => `${TAILS[kind]}<ellipse class="skin" cx="100" cy="146" rx="38" ry="32"/>`;
@@ -112,7 +117,7 @@ const POSE_PARTS = {
     <ellipse class="paper" cx="58" cy="158" rx="42" ry="12"/>
     <ellipse class="skin" cx="128" cy="147" rx="52" ry="22"/>
     <path class="cloth" d="M96,134 Q140,112 182,148 L184,168 L96,168 Z"/>
-    ${head(kind, face, 64, 116, -14)}
+    ${head(kind, face, 64, 116, -14, false)}
     <text class="zzz" x="126" y="88">Z</text><text class="zzz" x="146" y="70">z</text>
     <text class="zzz" x="162" y="55">z</text>`,
   "먹기": (kind, face) => `
@@ -152,7 +157,7 @@ const POSE_PARTS = {
       <ellipse class="skin" cx="0" cy="48" rx="34" ry="30"/>
       ${head(friend, FACES["기쁨"], 0, -2, -8)}
     </g>
-    <path class="band" d="M166,52 c-8,-12 -24,0 0,18 c24,-18 8,-30 0,-18 Z"/>`;
+    <path class="bag-a" d="M166,52 c-8,-12 -24,0 0,18 c24,-18 8,-30 0,-18 Z"/>`;
   },
   "쇼핑": (kind, face) => `
     ${shadow()}${feet()}${body(kind)}
@@ -170,10 +175,50 @@ const POSE_PARTS = {
     <circle class="dust" cx="130" cy="183" r="2.5"/>`,
 };
 
-function petSvg(pose, expression, kind) {
+/* 겨울 배경. 하늘(벽) 색은 그 장면의 감정이다. */
+const SKY = {
+  "기쁨": "#ffe9a0", "편안": "#c6eeda", "불안": "#e2d4ff", "우울": "#c3dafa",
+  "짜증": "#ffcabf", "피곤": "#dfe2ee", "기본": "#d5eaf8",
+};
+const INDOOR = ["폰 보기", "눕기·자기", "먹기", "공부", "청소·정리"];
+
+const flakes = (points) => points.map(([x, y], i) => (
+  `<circle class="flake" cx="${x}" cy="${y}" r="${2.5 + (i % 2)}" style="animation-delay:-${((i * 7) % 32) / 10}s"/>`
+)).join("");
+const pine = (x, y, size) => (
+  `<path class="pine" transform="translate(${x},${y}) scale(${size})" d="M0,-60 L20,-30 H8 L28,0 H-28 L-8,-30 H-20 Z"/>`
+);
+
+const BACKDROPS = {
+  indoor: (sky) => `
+    <rect x="-100" y="-22" width="400" height="224" fill="${sky}"/>
+    <rect class="pane" x="-90" y="8" width="76" height="88" rx="8"/>
+    ${pine(-66, 90, 0.7)}
+    <path class="snow-flat" d="M-88,86 Q-52,74 -16,88 V94 H-88 Z"/>
+    ${flakes([[-76, 22], [-58, 42], [-30, 20], [-24, 58], [-72, 60]])}
+    <path class="line" d="M-52,8 v88 M-90,52 h76"/>
+    <rect class="floor" x="-100" y="176" width="400" height="26"/>
+    <path class="line" d="M-100,176 h400"/>`,
+  outdoor: (sky) => `
+    <rect x="-100" y="-22" width="400" height="224" fill="${sky}"/>
+    ${pine(-58, 166, 1.2)}${pine(262, 158, 1.5)}${pine(236, 172, 0.8)}
+    <path class="snow-flat" d="M-100,172 Q0,148 100,178 T300,166 V202 H-100 Z"/>
+    ${flakes([[-72, 12], [-24, 52], [18, 2], [54, 30], [168, 8], [206, 62], [244, 22], [282, 72], [-86, 82], [132, -6]])}`,
+};
+
+// view: 없으면 펫만, "page"는 그림일기 그림, "card"는 작은 칸, "face"는 얼굴 단추.
+function petSvg(pose, expression, kind, view) {
   const pet = PETS[kind] ? kind : "dog";
   const faceName = FACES[expression] ? expression : "기본";
   const poseName = POSE_PARTS[pose] ? pose : "기본";
-  return `<svg viewBox="0 -20 200 214" role="img" style="${petStyle(pet)}"
-    aria-label="${PETS[pet].name}, ${poseName} 자세, ${faceName} 표정">${POSE_PARTS[poseName](pet, FACES[faceName])}</svg>`;
+  const boxes = {
+    page: "-100 -22 400 224",
+    card: "-8 -22 216 224",
+    face: pet === "rabbit" ? "34 -14 132 144" : "42 24 116 116",
+  };
+  const backdrop = view === "page" || view === "card"
+    ? BACKDROPS[INDOOR.includes(poseName) ? "indoor" : "outdoor"](SKY[faceName])
+    : "";
+  return `<svg viewBox="${boxes[view] || "0 -20 200 214"}" role="img" style="${petStyle(pet)}"
+    aria-label="${PETS[pet].name}, ${poseName} 자세, ${faceName} 표정">${backdrop}${POSE_PARTS[poseName](pet, FACES[faceName])}</svg>`;
 }
