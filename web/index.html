@@ -27,31 +27,8 @@
       <label class="field">일기
         <textarea id="diary" rows="6" placeholder="오늘 있었던 일, 기분, 한 행동을 자유롭게 써 주세요. 앞으로 있을 일도 괜찮아요."></textarea>
       </label>
-      <button type="button" id="extract" class="primary" disabled>항목 뽑기</button>
-
-      <form id="confirm" class="card" hidden>
-        <p id="confirm-hint"></p>
-        <label class="field">상황
-          <select name="situation" required></select>
-        </label>
-        <label class="field">감정
-          <select name="emotion"></select>
-        </label>
-        <label class="field">행동
-          <select name="action"></select>
-        </label>
-        <label class="field">시간대
-          <select name="time_slot" required></select>
-        </label>
-        <label class="field">이유
-          <input type="text" name="reason" placeholder="없으면 비워 두세요">
-        </label>
-        <label class="check">
-          <input type="checkbox" name="planned"> 앞으로 있을 일(예정)이에요
-        </label>
-        <p id="date-hint" class="hint" hidden>예정인데 지난 날짜예요. 위의 날짜 칸을 확인해 주세요.</p>
-        <button type="submit" class="primary">저장</button>
-      </form>
+      <button type="button" id="tell" class="primary" disabled>펫에게 들려주기</button>
+      <p id="tell-status" class="notice" role="status" hidden></p>
     </section>
 
     <section id="view-room">
@@ -59,6 +36,7 @@
       <p id="bubble" class="bubble">…</p>
       <div id="pet" class="pet-stage"></div>
       <div id="question" class="question"></div>
+      <div id="understood" class="card" hidden></div>
       <div id="evidence"></div>
       <div id="preview" hidden></div>
     </section>

@@ -10,7 +10,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
-from pet.ai_client import make_ai
+from pet.ai_client import OpenRouterAI, make_ai
 from pet.constants import (
     ACTIONS,
     AI_NOTICE,
@@ -90,7 +90,21 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
             body.get("record_id"), body.get("field"), body.get("value"), datetime.now(),
         )}
 
+    def post_diary(body):
+        return service.tell(body.get("diary"), body.get("date"), datetime.now())
+
+    def post_delete(body):
+        return {"record": service.delete_record(body.get("record_id"))}
+
+    def post_clarify_text(body):
+        return service.answer_clarify_text(
+            body.get("record_id"), body.get("field"), body.get("text"), datetime.now(),
+        )
+
     routes = {
+        "/api/diaries": post_diary,
+        "/api/records/delete": post_delete,
+        "/api/answers/clarify-text": post_clarify_text,
         "/api/extract": post_extract,
         "/api/records": post_record,
         "/api/open": post_open,
@@ -183,8 +197,14 @@ def main() -> None:
         )
     except StoreError as error:
         sys.exit(f"저장 파일을 읽을 수 없어요. 파일은 그대로 두었어요.\n{error}")
+    ai = getattr(service, "ai", None)
+    if isinstance(ai, OpenRouterAI) and ai.paid_models:
+        # 이름은 출력하지 않는다(키를 잘못 적었을 수도 있다).
+        print("OPENROUTER_MODEL에 무료(:free)가 아닌 이름이 있어 AI를 끕니다.", flush=True)
+        service.ai = None
+        ai_enabled = False
     server = make_server(service, ai_enabled=ai_enabled, web_dir=os.path.join(BASE_DIR, "web"))
-    mode = "AI 사용" if ai_enabled else "AI 없이 직접 고르는 모드"
+    mode = "AI 사용" if ai_enabled else "AI 설정이 없어 일기를 저장할 수 없음"
     print(f"http://{HOST}:{PORT} 를 브라우저에서 열어 주세요. ({mode}, 끄려면 Ctrl+C)", flush=True)
     try:
         server.serve_forever()

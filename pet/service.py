@@ -26,6 +26,32 @@ class PetService:
     def extract(self, diary: str, now: datetime) -> dict:
         return extract_fields(diary, self.ai, now)
 
+    def tell(self, diary: str, date: str | None, now: datetime) -> dict:
+        """일기를 AI가 읽어 바로 저장한다. AI가 실패하면 아무것도 저장하지 않는다."""
+        if date is None:
+            date = now.date().isoformat()
+        # AI를 부르기 전에 일기와 날짜를 확인한다.
+        build_record({"date": date, "situation": "기타", "time_slot": "밤"}, diary)
+
+        for _ in range(2):  # 실패하면 한 번 더
+            result = self.extract(diary, now)
+            if result["source"] == "ai" or self.ai is None:
+                break
+        if result["source"] != "ai":
+            return {"saved": False, "reason": "off" if self.ai is None else "failed"}
+
+        fields = result["fields"]
+        fields["date"] = date
+        fields["situation"] = fields["situation"] or "기타"
+        return {"saved": True, **self.save_record(fields, diary, now)}
+
+    def delete_record(self, record_id: str) -> dict:
+        with self._lock:
+            try:
+                return self.store.delete_record(record_id)
+            except KeyError:
+                raise ValueError("record_id: 없는 기록이에요.") from None
+
     def save_record(self, fields: dict, diary: str, now: datetime) -> dict:
         built = build_record(fields, diary)  # 잘못된 값이면 아무것도 저장하지 않는다.
         with self._lock:
@@ -94,11 +120,7 @@ class PetService:
                 raise ValueError("reason(이유): 이유를 써 주세요.")
             value = value.strip()
         with self._lock:
-            record = next((r for r in self.store.records if r["id"] == record_id), None)
-            if record is None:
-                raise ValueError("record_id: 없는 기록이에요.")
-            if record.get(field) is not None:
-                raise ValueError(f"{field}: 이미 채워진 칸이에요.")
+            self._check_empty(record_id, field)
             updated = self.store.update_record(record_id, **{field: value})
             self.store.add_answer({
                 "kind": "clarify",
@@ -108,6 +130,31 @@ class PetService:
                 "at": _stamp(now),
             })
             return updated
+
+    def _check_empty(self, record_id: str, field: str) -> None:
+        record = next((r for r in self.store.records if r["id"] == record_id), None)
+        if record is None:
+            raise ValueError("record_id: 없는 기록이에요.")
+        if record.get(field) is not None:
+            raise ValueError(f"{field}: 이미 채워진 칸이에요.")
+
+    def answer_clarify_text(self, record_id: str, field: str, text: str, now: datetime) -> dict:
+        """되묻기에 글로 답한다. 감정은 AI가 알아듣고, 이유는 글 그대로 넣는다."""
+        if field not in CLARIFY_FIELDS:
+            raise ValueError("field: 'emotion' 또는 'reason'이어야 해요.")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text(답): 답을 써 주세요.")
+        value = text.strip()
+        self._check_empty(record_id, field)  # 답할 수 없는 칸이면 AI를 부르지 않는다.
+
+        if field == "emotion" and value not in EMOTIONS:
+            result = self.extract(value, now)
+            if result["source"] != "ai":
+                return {"understood": False, "reason": "off" if self.ai is None else "failed"}
+            value = result["fields"]["emotion"]
+            if value is None:
+                return {"understood": False, "reason": "unclear"}
+        return {"understood": True, "record": self.answer_clarify(record_id, field, value, now)}
 
     def known_patterns(self) -> list[dict]:
         records = self.store.records

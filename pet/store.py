@@ -31,7 +31,7 @@ class Store:
                 data = json.load(stream)
         except (OSError, ValueError) as error:
             raise StoreError(f"{path}: {error}") from error
-        valid = isinstance(data, dict) and all(
+        valid = isinstance(data, dict) and isinstance(data.get("last_seq", 0), int) and all(
             isinstance(data.get(kind), list) and all(isinstance(item, dict) for item in data[kind])
             for kind in KINDS
         )
@@ -80,8 +80,10 @@ class Store:
 
     @property
     def last_seq(self) -> int:
+        """지금까지 쓴 가장 큰 seq. 기록을 지워도 줄지 않는다."""
         with self._lock:
-            return max((r.get("seq", 0) for r in self._data["records"]), default=0)
+            used = max((r.get("seq", 0) for r in self._data["records"]), default=0)
+            return max(used, self._data.get("last_seq", 0))
 
     def add_record(self, record: dict) -> dict:
         with self._lock:
@@ -97,6 +99,17 @@ class Store:
                     self._commit({**self._data, "records": records})
                     return copy.deepcopy(record)
             raise KeyError(record_id)
+
+    def delete_record(self, record_id: str) -> dict:
+        """기록을 지운다. 지운 id를 다시 쓰지 않도록 last_seq를 남긴다."""
+        with self._lock:
+            records = self._data["records"]
+            removed = next((r for r in records if r["id"] == record_id), None)
+            if removed is None:
+                raise KeyError(record_id)
+            kept = [r for r in records if r["id"] != record_id]
+            self._commit({**self._data, "records": kept, "last_seq": self.last_seq})
+            return copy.deepcopy(removed)
 
     def add_answer(self, answer: dict) -> dict:
         with self._lock:

@@ -123,7 +123,8 @@ function petSvg(pose, expression) {
 /* ---------- 공통 ---------- */
 
 const $ = (selector) => document.querySelector(selector);
-const state = { options: null, aiEnabled: false, saves: 0 };
+const state = { options: null, aiEnabled: false, saves: 0, telling: false };
+const OFF_MESSAGE = "AI 설정이 없어 일기를 저장할 수 없어요. .env에 OPENROUTER_API_KEY와 OPENROUTER_MODEL(무료 :free 모델만)을 적고 서버를 다시 켜 주세요.";
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -174,92 +175,112 @@ function diaryCard(item, extra) {
 
 /* ---------- 일기 쓰기 ---------- */
 
-const form = $("#confirm");
-
-function fillSelect(select, values, emptyLabel) {
-  select.replaceChildren(new Option(emptyLabel, ""), ...values.map((v) => new Option(v, v)));
+function updateTellButton() {
+  $("#tell").disabled = state.telling || !state.aiEnabled || !$("#diary").value.trim();
 }
 
-function updateExtractButton() {
-  $("#extract").disabled = !$("#diary").value.trim();
+function setTellStatus(message) {
+  const status = $("#tell-status");
+  status.textContent = message;
+  status.hidden = !message;
 }
 
-function updateDateHint() {
-  const past = $("#date").value && $("#date").value < localToday();
-  $("#date-hint").hidden = !(form.elements.planned.checked && past);
-}
-
-async function extractDiary() {
-  showError(null);
-  const button = $("#extract");
-  button.disabled = true;
-  button.textContent = "뽑는 중…";
-  try {
-    const result = await api("/api/extract", { diary: $("#diary").value });
-    const fields = result.fields;
-    for (const name of ["situation", "emotion", "action", "time_slot", "reason"]) {
-      form.elements[name].value = fields[name] || "";
-    }
-    form.elements.planned.checked = fields.planned;
-    if (result.source === "ai") {
-      $("#confirm-hint").textContent = "AI가 뽑은 항목이에요. 확인하고 틀린 것은 고쳐 주세요.";
-    } else if (state.aiEnabled) {
-      $("#confirm-hint").textContent = "AI가 항목을 뽑지 못했어요. 직접 골라 주세요.";
-    } else {
-      $("#confirm-hint").textContent = "항목을 직접 골라 주세요.";
-    }
-    form.hidden = false;
-    updateDateHint();
-  } catch (error) {
-    showError(error);
-  } finally {
-    button.textContent = "항목 뽑기";
-    updateExtractButton();
-  }
-}
-
-async function saveRecord(event) {
-  event.preventDefault();
+async function tellDiary() {
   showError(null);
   if (!$("#date").value) {
     showError("날짜를 골라 주세요.");
     return;
   }
-  const submit = form.querySelector("button[type=submit]");
-  submit.disabled = true;
-  const value = (name) => form.elements[name].value || null;
+  const button = $("#tell");
+  let label = "펫에게 들려주기";
+  state.telling = true;
+  updateTellButton();
+  button.textContent = "펫이 읽는 중…";
+  $("#diary").readOnly = true;
+  setTellStatus("");
   try {
-    const result = await api("/api/records", {
-      diary: $("#diary").value,
-      fields: {
-        date: $("#date").value,
-        situation: value("situation"),
-        emotion: value("emotion"),
-        action: value("action"),
-        time_slot: value("time_slot"),
-        reason: form.elements.reason.value.trim() || null,
-        planned: form.elements.planned.checked,
-      },
-    });
-    state.saves += 1;
-    $("#diary").value = "";
-    $("#date").value = localToday();
-    form.reset();
-    form.hidden = true;
-    updateExtractButton();
-    showTab("room");
-    renderRoom(result);
+    const result = await api("/api/diaries", { diary: $("#diary").value, date: $("#date").value });
+    if (result.saved) {
+      state.saves += 1;
+      $("#diary").value = "";
+      $("#date").value = localToday();
+      showTab("room");
+      renderRoom(result);
+      renderUnderstood(result.record);
+    } else {
+      label = "다시 들려주기";
+      setTellStatus(result.reason === "off"
+        ? OFF_MESSAGE
+        : "지금은 못 알아들었어. 쓴 글은 그대로 뒀으니 잠시 뒤에 다시 들려줄래?");
+    }
   } catch (error) {
     showError(error);
   } finally {
-    submit.disabled = false;
+    state.telling = false;
+    $("#diary").readOnly = false;
+    button.textContent = label;
+    updateTellButton();
+  }
+}
+
+/* ---------- 펫이 알아들은 내용 ---------- */
+
+function renderUnderstood(record) {
+  const box = $("#understood");
+  box.replaceChildren();
+  box.hidden = !record;
+  if (!record) return;
+
+  const parts = [
+    record.situation,
+    record.emotion || "감정은 아직 모름",
+    record.action || "한 일은 없음",
+    record.time_slot,
+  ];
+  box.append(el("div", `이렇게 알아들었어: ${parts.join(" · ")}`));
+  if (record.reason) box.append(el("div", `이유: ${record.reason}`));
+  if (record.planned) {
+    box.append(el("div", `앞으로 있을 일로 적어 뒀어 (날짜 ${record.date}).`));
+    if (record.date <= localToday()) {
+      box.append(el("div", "날짜가 다르면 [틀렸어]를 누르고 날짜 칸을 바꿔 다시 들려줘.", "date"));
+    }
+  }
+  const wrong = el("button", "틀렸어");
+  wrong.type = "button";
+  wrong.addEventListener("click", () => deleteRecord(record));
+  box.append(wrong);
+}
+
+async function deleteRecord(record) {
+  if (!window.confirm("이 기록을 지울까요? 쓴 글은 고칠 수 있게 돌려놓을게요.")) return;
+  showError(null);
+  try {
+    await api("/api/records/delete", { record_id: record.id });
+    resetRoom();
+    $("#diary").value = record.diary;
+    $("#date").value = record.date;
+    updateTellButton();
+    showTab("write");
+    setTellStatus("지웠어. 조금 다르게 다시 들려줄래?");
+  } catch (error) {
+    showError(error);
   }
 }
 
 /* ---------- 펫 방 ---------- */
 
+function resetRoom() {
+  $("#choice").textContent = "";
+  $("#bubble").textContent = "…";
+  $("#pet").innerHTML = petSvg("기본", "기본");
+  $("#question").replaceChildren();
+  $("#evidence").replaceChildren();
+  renderUnderstood(null);
+}
+
 function renderRoom(result) {
   const reaction = result.reaction;
+  renderUnderstood(null);
   $("#choice").textContent = `펫의 선택: ${reaction.choice}`;
   $("#bubble").textContent = reaction.speech;
   $("#pet").innerHTML = petSvg(reaction.pose, reaction.expression);
@@ -310,23 +331,43 @@ function renderQuestion(question) {
     return;
   }
 
-  const clarify = (value) => send("/api/answers/clarify", {
-    record_id: question.record_id, field: question.kind, value,
-  }, "말해 줘서 고마워.");
-
-  if (question.kind === "emotion") {
-    state.options.emotions.forEach((emotion) => box.append(button(emotion, () => clarify(emotion))));
-    return;
-  }
-
+  // 되묻기: 글로 답하면 펫(AI)이 알아듣는다.
   const input = document.createElement("input");
   input.type = "text";
-  input.placeholder = "이유를 짧게 써 주세요";
-  const submit = () => { if (input.value.trim()) clarify(input.value.trim()); };
+  input.placeholder = question.kind === "emotion" ? "어떤 기분이었는지 말해 줘" : "이유를 짧게 말해 줘";
+  const submit = async () => {
+    const text = input.value.trim();
+    if (!text || input.disabled) return;
+    showError(null);
+    input.disabled = true;
+    reply.disabled = true;
+    try {
+      const result = await api("/api/answers/clarify-text", {
+        record_id: question.record_id, field: question.kind, text,
+      });
+      if (result.understood) {
+        box.replaceChildren();
+        $("#bubble").textContent = "말해 줘서 고마워.";
+        if (!$("#understood").hidden) renderUnderstood(result.record);
+        return;
+      }
+      $("#bubble").textContent = result.reason === "unclear"
+        ? "음, 잘 모르겠어. 다른 말로 말해 줄래?"
+        : "지금은 못 알아들었어. 다시 말해 줄래?";
+    } catch (error) {
+      showError(error);
+    }
+    input.disabled = false;
+    reply.disabled = false;
+  };
+  const reply = button("답하기", submit);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) submit();
   });
-  box.append(input, button("답하기", submit));
+  box.append(input, reply);
+  if (question.kind === "emotion" && state.aiEnabled) {
+    box.append(el("div", "기분을 알아들으려고 답한 글을 AI에게 보내요.", "hint"));
+  }
 }
 
 function renderPreview() {
@@ -374,11 +415,11 @@ async function start() {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));
   });
   $("#date").value = localToday();
-  $("#diary").addEventListener("input", updateExtractButton);
-  $("#extract").addEventListener("click", extractDiary);
-  $("#date").addEventListener("change", updateDateHint);
-  form.elements.planned.addEventListener("change", updateDateHint);
-  form.addEventListener("submit", saveRecord);
+  $("#diary").addEventListener("input", () => {
+    setTellStatus("");
+    updateTellButton();
+  });
+  $("#tell").addEventListener("click", tellDiary);
   $("#pet").innerHTML = petSvg("기본", "기본");
   showTab("room");
 
@@ -386,13 +427,10 @@ async function start() {
     const status = await api("/api/status");
     state.options = status.options;
     state.aiEnabled = status.ai_enabled;
-    fillSelect(form.elements.situation, status.options.situations, "(고르기)");
-    fillSelect(form.elements.emotion, status.options.emotions, "(없음)");
-    fillSelect(form.elements.action, status.options.actions, "(없음)");
-    fillSelect(form.elements.time_slot, status.options.time_slots, "(고르기)");
     const notice = $("#notice");
-    notice.textContent = status.ai_enabled ? status.notice : "AI 없이 직접 고르는 모드";
+    notice.textContent = status.ai_enabled ? status.notice : OFF_MESSAGE;
     notice.hidden = false;
+    updateTellButton();
     if (new URLSearchParams(location.search).get("preview") === "1") renderPreview();
 
     // 앱 열기: 페이지를 불러올 때 한 번. 그 사이에 저장했으면 저장한 반응을 남긴다.

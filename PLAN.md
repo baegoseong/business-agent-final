@@ -1,6 +1,6 @@
 # PLAN.md — 나를 비추는 가상 펫 첫 구현
 
-번호는 REQUIREMENTS.md의 줄 번호와 같다. 코드는 아직 없다. Python 3 표준 라이브러리와 HTML/JS만 쓴다.
+번호는 REQUIREMENTS.md의 줄 번호와 같다. 첫 구현(커밋 7c8c596) 뒤에 일기 입력 흐름을 바꿨다(0절 끝). Python 3 표준 라이브러리와 HTML/JS만 쓴다.
 
 ## 0. 확정한 결정
 
@@ -8,11 +8,11 @@
 
 1. AI가 실패하면 후보 중 이 순서에서 앞선 것을 고른다: 되묻기 → 예측하기 → 먼저 해 보이기 → 따라 하기 → 비교하기. 가만히 있기는 유일한 후보일 때만 나온다.
 2. 23번의 "8번 이상"은 실제 AI를 쓰는 별도 명령으로 잰다. 자동 테스트는 가짜 AI로 10개가 모두 미리 정한 대로여야 통과한다.
-3. 날짜는 쓰기 화면의 날짜 칸이다(기본 오늘, 예정이면 앞날). 시간대는 AI가 뽑되 없으면 쓰는 시각으로 정하고, 확인 단계에서 고칠 수 있다. 경계는 아침 05–11시, 낮 11–17시, 저녁 17–21시, 밤 21–05시다.
+3. 날짜는 쓰기 화면의 날짜 칸이다(기본 오늘, 예정이면 앞날). 시간대는 AI가 뽑되 없으면 쓰는 시각으로 정한다. 경계는 아침 05–11시, 낮 11–17시, 저녁 17–21시, 밤 21–05시다.
 4. 앱을 열 때(페이지를 불러올 때마다) 후보는 따라 하기(지금 시간대 기준), 예측하기(예측할 수 있는 오늘 이후 예정 기록이 있을 때, 아래 c), 가만히 있기뿐이다. 나머지 셋은 일기를 저장할 때만 나온다.
 5. 비교하기는 새 기록을 포함해 센다. 단 예정 기록은 세지 않는다(새 기록이 예정이어도 같다, 아래 f).
 6. 일반(예정 아닌) 기록은 상황·날짜·시간대가 필수이고, 감정·행동·이유는 비어도 저장한다. 행동이 없으면 패턴에 세지 않는다.
-7. 되묻기에 답하면 그 기록의 빈 칸(감정 또는 이유)에 채워 넣고, 답변으로도 저장한다.
+7. 되묻기에는 글로 답한다. 이유는 답한 글 그대로, 감정은 AI가 답에서 알아들은 값을 그 기록의 빈 칸(감정 또는 이유)에 채워 넣고, 답변으로도 저장한다.
 8. "처음 겪는 상황"을 가릴 때 예정 기록은 이전 기록으로 세지 않는다. 예정 기록에는 되묻기를 하지 않는다.
 9. AI는 OpenRouter를 쓴다(처음엔 Anthropic API로 정했다가 바꿨다). `.env`의 `OPENROUTER_API_KEY`와 `OPENROUTER_MODEL`을 읽고, 표준 라이브러리 `urllib`로 `https://openrouter.ai/api/v1/chat/completions`를 OpenAI 호환 형식으로 호출한다(응답은 `choices[0].message.content`).
 10. 패턴은 새 기록을 포함해 센다. 같은 상황·행동으로 세 번째 다른 날 저장하는 순간부터 따라 하기 후보가 된다. 같은 날 여러 건은 1번이다. 예정이거나 행동이 없는 기록은 세지 않고, "기타"는 센다(기본 자세로 따라 함).
@@ -30,8 +30,16 @@
 - h. AI의 선택 호출(`choose`)에는 일기 원문을 보내지 않고 항목 값(상황·감정·행동·시간대·이유)만 보낸다. 일기 원문은 항목 추출(`extract`) 때만 보낸다.
 - i. 테스트의 "펫 2마리"는 서로 다른 저장소(`Store`) 2개다. 화면의 펫은 1마리다.
 - j. 23번에서 각 일기는 펫의 처음 기록 상태에서 따로 넣는다(서로 영향 없음).
-- k. 서버는 `127.0.0.1:8000`에만 연다. AI 모델 이름은 코드에 기본값을 두지 않고 `.env`의 `OPENROUTER_MODEL`에 직접 적는다(OpenRouter 모델 이름은 `제공사/모델` 형식). 키나 모델 이름이 비어 있으면 AI를 쓸 수 없는 것으로 보고 "AI 없이 직접 고르는 모드"로 동작한다.
+- k. 서버는 `127.0.0.1:8000`에만 연다. AI 모델 이름은 코드에 기본값을 두지 않고 `.env`의 `OPENROUTER_MODEL`에 직접 적는다(OpenRouter 모델 이름은 `제공사/모델` 형식). 키나 모델 이름이 비어 있으면 AI를 쓸 수 없는 것으로 보고, 일기를 저장할 수 없다고 화면에 알린다. `OPENROUTER_MODEL`에 쉼표로 여러 모델을 적으면 앞의 모델이 실패할 때 다음 모델로 넘어간다(요청의 `models`). 무료 모델만 쓴다(아래 q).
 - l. 앱 열기는 페이지를 불러올 때 `POST /api/open`을 1번 부르는 것이다.
+
+**첫 구현 뒤에 바꾼 것 (2026-12-04, 사용자 승인)**
+
+- m. 화면에는 항목을 고르는 양식이 없다. [펫에게 들려주기]를 누르면 `PetService.tell`이 추출(실패하면 1번 더) → 상황이 없으면 "기타" → 저장 → 판단까지 한다.
+- n. AI가 실패하면 저장하지 않는다. 실패 이유(종류와 HTTP 상태 코드)는 서버 터미널에만 출력하고, 키와 일기 내용은 출력하지 않는다.
+- o. [틀렸어]는 그 기록을 지운다. 답변과 선택 이유는 남기고, 지운 id와 seq는 다시 쓰지 않는다. 일기 글과 날짜는 쓰기 화면에 되돌려 놓는다.
+- p. AI의 추출 답에 6항목의 키가 하나도 없으면 실패로 본다.
+- q. 무료 모델만 쓴다. 모델 이름은 모두 `:free`로 끝나야 한다. `server.py`의 `main`은 아니면 AI를 끈다. `transport`를 주지 않은 `OpenRouterAI`는 보내기 직전에 한 번 더 확인해, 무료가 아니면 `urllib.request.urlopen`을 부르지 않고 `AIError`를 낸다(`evaluate_ai.py`에도 적용). 가짜 `transport`를 쓰는 자동 시험에는 적용하지 않는다.
 
 ## 1. 인수 기준 (REQUIREMENTS 1~25번, 줄마다 하나)
 
@@ -39,19 +47,21 @@
 
 **1.** 공백이 아닌 어떤 자유 글(줄바꿈·이모지 포함)이든 일기로 받는다. 공백뿐인 글은 거절한다.
 - [자동] `extract_fields("글", ai, now)`는 dict를 돌려주고, `extract_fields("  ", …)`는 `ValueError`다.
-- [사람] 일기 쓰기 화면에 글을 쓰고 [항목 뽑기]를 누를 수 있다. 글이 비면 버튼이 눌리지 않는다.
+- [사람] 일기 쓰기 화면에 글을 쓰고 [펫에게 들려주기]를 누를 수 있다. 글이 비면 버튼이 눌리지 않는다.
 
 **2.** AI가 뽑은 값 중 목록에 없는 값은 버린다.
 - [자동] `sanitize_extraction`에 상황 "여행", 감정 "행복", 행동 "게임", 시간대 "새벽"을 넣으면 그 항목이 `None`이 되고 목록 안 값은 남는다.
 - 6항목(상황·감정·행동·시간대·이유·예정 여부) 모두 확인한다. 예정 여부가 bool이 아니면 `False`다.
 
-**3.** 사용자가 확인하거나 고친 뒤에만 저장한다.
-- [자동] `extract_fields`를 불러도 `Store`의 기록 수는 그대로다. `save_record`를 불러야 정확히 1건 늘고, 사용자가 고친 값이 AI가 뽑은 값 대신 저장된다.
-- [사람] 확인 양식에서 값을 바꾸고 [저장]을 눌러야 펫 방에 반영된다.
+**3.** AI가 뽑으면 바로 저장하고, "틀렸어"를 누르면 지운다.
+- [자동] `extract_fields`를 불러도 `Store`의 기록 수는 그대로다. `save_record`를 불러야 정확히 1건 늘고, 넘긴 값이 저장된다.
+- [자동] `tell`이 성공하면 기록이 정확히 1건 늘고 `saved`가 `True`다. `delete_record` 뒤에는 그 기록이 없고, 다음 기록은 지운 id를 다시 쓰지 않는다.
+- [사람] [펫에게 들려주기] 한 번으로 펫 방에 반응과 알아들은 내용이 보인다. [틀렸어]를 누르면 기록이 사라지고 글이 쓰기 화면에 돌아온다.
 
-**4.** API 키가 없거나 AI가 실패하면 사용자가 직접 고른다.
+**4.** 사용자는 항목을 직접 고르지 않는다. AI가 실패하면 저장하지 않고 다시 시도하게 한다.
 - [자동] `ai=None`이거나, 가짜 AI가 `AIError`를 던지거나, `extract` 결과가 dict가 아니면 `extract_fields`가 `source == "manual"`이고 상황·감정·행동·이유가 모두 `None`이다(날짜·시간대는 기본값).
-- [사람] `.env` 없이 서버를 켜면 비어 있는 선택 양식이 나오고, 거기서 골라 저장할 수 있다.
+- [자동] `ai=None`이거나 AI가 두 번 모두 실패하면 `tell`은 `saved`가 `False`이고 기록과 결정이 늘지 않는다.
+- [사람] `.env` 없이 서버를 켜면 저장할 수 없다는 안내가 보이고, 항목을 고르는 양식은 없다.
 
 **5.** 일기를 저장하거나 앱을 열면 6가지 중 하나를 고르고, 각 선택은 아래 조건일 때만 후보가 된다.
 - [자동] 사례마다 `save_candidates` / `open_candidates` 테스트 하나:
@@ -116,13 +126,14 @@
 **18.** API 키는 `.env`에 두고 서버만 읽으며 브라우저로 보내지 않는다.
 - [자동] 임시 `.env`에 `OPENROUTER_API_KEY=TEST-KEY-123`과 `OPENROUTER_MODEL=test/model`을 두고 서버를 띄운다. 모든 API와 정적 파일 응답(헤더 포함)에 `TEST-KEY-123`이 없다.
 - `GET /.env`, `GET /../.env`, `GET /server.py`는 404다. `/api/status`는 `ai_enabled`(bool), `notice`, `options` 세 항목만 돌려주고, API 키와 모델 이름은 넣지 않는다.
+- [자동] `transport` 없이 만든 `OpenRouterAI`에 `:free`가 아닌 모델이 하나라도 있으면 `extract`와 `choose`는 `urlopen`을 부르지 않고 `AIError`다(결정 q).
 
 **19.** `.env`와 저장한 기록 파일은 Git에 올리지 않는다.
 - [자동] `.gitignore`에 `.env`와 `data/`가 있고, 기본 저장 경로는 `data/pet.json`이다.
 
 **20.** AI를 쓰면 일기 내용이 외부 서비스로 전송된다는 것을 화면에서 알린다.
 - [자동] `ai_enabled`일 때 `/api/status`의 `notice`가 정해진 문구(`AI_NOTICE`)이고, 아닐 때는 `None`이다.
-- [사람] AI를 쓰는 중에는 일기 쓰기 화면에 그 문구가 항상 보이고, 키가 없으면 "AI 없이 직접 고르는 모드"라고 보인다.
+- [사람] AI를 쓰는 중에는 일기 쓰기 화면에 그 문구가 항상 보이고, 키가 없으면 AI 설정이 필요해 일기를 저장할 수 없다고 보인다. 되묻기의 감정 답도 AI에게 보낸다는 것을 입력 칸 옆에 알린다.
 
 **21.** 일기 20개의 상황·감정·행동 60칸 중 48칸 이상을 AI가 맞힌다.
 - [실제 AI] `python3 evaluate_ai.py extraction`이 `tests/fixtures/extraction_cases.json`의 20편으로 채점해 48/60 이상이면 "합격"을 출력하고 종료 코드 0, 아니면 1이다.
@@ -156,8 +167,8 @@
 | `pet/patterns.py` | `find_patterns`, `is_first_situation` | 5·8·16 |
 | `pet/judgement.py` | `blocked_predictions`, `prediction_target`, `save_candidates`, `open_candidates`, `decide`, `judge` | 5–8·11·12·24·25 |
 | `pet/reaction.py` | `build_reaction`(자세·표정·말풍선·질문·근거) | 9·14·15 |
-| `pet/store.py` | `Store`(JSON 파일, 임시 파일에 쓴 뒤 교체) | 10·17 |
-| `pet/service.py` | `PetService`(저장·앱 열기·답변·패턴 목록) | 3·10·11·16·22–25 |
+| `pet/store.py` | `Store`(JSON 파일, 임시 파일에 쓴 뒤 교체, 기록 삭제) | 3·10·17 |
+| `pet/service.py` | `PetService`(들려주기·저장·삭제·앱 열기·답변·패턴 목록) | 3·4·10·11·16·22–25 |
 | `pet/ai_client.py` | `AIError`, `OpenRouterAI`, `parse_json_object`, `make_ai` | 4·18 |
 | `pet/env.py` | `load_env` | 18 |
 | `pet/evaluation.py` | `score_extraction`, `run_pets` | 21·23 |
@@ -336,6 +347,7 @@ class Store:
     last_seq: int
     def add_record(self, record: dict) -> dict            # id "r{n}", seq 부여 후 즉시 저장, 저장된 기록 반환
     def update_record(self, record_id: str, **changes) -> dict   # 없는 id는 KeyError
+    def delete_record(self, record_id: str) -> dict       # 지운 기록 반환. 없는 id는 KeyError. last_seq는 줄지 않는다
     def add_answer(self, answer: dict) -> dict            # id "a{n}"
     def add_decision(self, decision: dict) -> dict        # id "d{n}"
 ```
@@ -358,6 +370,14 @@ class PetService:
         # answer는 "맞아"/"아니야"만(아니면 ValueError). 저장된 Answer를 반환.
     def answer_clarify(self, record_id: str, field: str, value: str, now: datetime) -> dict
         # field는 "emotion"/"reason". emotion 값은 목록 안이어야 한다(아니면 ValueError). 기록을 고치고 Answer도 저장. 고친 기록을 반환.
+    def tell(self, diary: str, date: str | None, now: datetime) -> dict
+        # 추출(AI가 실패하면 1번 더) → 상황이 None이면 "기타" → save_record. date가 None이면 now의 날짜.
+        # 성공: {"saved": True, ...save_record의 결과}. 실패: {"saved": False, "reason": "off"(ai None) | "failed"}, 저장 없음.
+        # 빈 일기, 잘못된 날짜는 ValueError.
+    def delete_record(self, record_id: str) -> dict       # 지운 기록 반환. 없는 id는 ValueError
+    def answer_clarify_text(self, record_id: str, field: str, text: str, now: datetime) -> dict
+        # reason은 글 그대로, emotion은 글이 감정 이름이면 그대로, 아니면 AI가 추출한 감정.
+        # 성공: {"understood": True, "record": 고친 기록}. 실패: {"understood": False, "reason": "off" | "failed" | "unclear"}
     def known_patterns(self) -> list[dict]
         # find_patterns(전체 일반 기록) → [{"situation","action","days","evidence":[{"id","date","diary","emotion"}]}]
 ```
@@ -367,6 +387,7 @@ class PetService:
 ```python
 class OpenRouterAI:                                  # AI 인터페이스 구현. 실패는 모두 AIError
     def __init__(self, api_key: str, model: str, transport=None, timeout: float = 20)
+        # model은 쉼표로 여러 개를 적을 수 있다. 둘 이상이면 요청 본문에 "model" 대신 "models" 목록을 보낸다.
         # transport(url, headers, body: bytes, timeout) -> bytes. None이면 urllib. 테스트는 가짜 transport.
         # 요청: POST https://openrouter.ai/api/v1/chat/completions, 헤더 Authorization: Bearer <api_key>
         # 응답: choices[0].message.content의 글에서 parse_json_object로 JSON을 꺼낸다.
@@ -408,8 +429,13 @@ def main() -> None
 | `POST /api/open` | `{}` | `open_app` 결과 |
 | `POST /api/answers/prediction` | `{"situation","action","planned_record_id","answer"}` | `{"answer": ...}` |
 | `POST /api/answers/clarify` | `{"record_id","field","value"}` | `{"record": ...}` |
+| `POST /api/diaries` | `{"diary","date"}` | `tell` 결과 |
+| `POST /api/records/delete` | `{"record_id"}` | `{"record": 지운 기록}` |
+| `POST /api/answers/clarify-text` | `{"record_id","field","text"}` | `answer_clarify_text` 결과 |
 | `GET /api/patterns` | | `{"patterns": [...]}` |
 | `GET /…` | | `web/` 아래 정적 파일만. 그 밖은 404 |
+
+화면은 `/api/extract`, `/api/records`, `/api/answers/clarify`를 쓰지 않는다(자동 시험과 평가에서 쓰는 함수라 남겨 둔다).
 
 오류는 `400 {"error": 메시지}`다(`ValueError`).
 
