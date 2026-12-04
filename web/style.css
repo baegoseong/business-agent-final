@@ -147,9 +147,9 @@ nav { display: flex; gap: 18px; }
 }
 .circled > svg path { vector-effect: non-scaling-stroke; }
 
-.picture { border: 3px solid var(--cocoa); border-radius: var(--hand-box); overflow: hidden; }
-.picture > svg { display: block; width: 100%; }
-.picture.appear { animation: appear 0.35s ease-out; }
+.picture { position: relative; border: 3px solid var(--cocoa); border-radius: var(--hand-box); overflow: hidden; }
+.drawing > svg { display: block; width: 100%; }
+.drawing.appear { animation: appear 0.35s ease-out; }
 @keyframes appear { from { opacity: 0.4; } to { opacity: 1; } }
 .picture .flake { animation: fall 3.2s linear infinite; }
 @keyframes fall { from { transform: translateY(-8px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(26px); opacity: 0; } }
@@ -178,24 +178,55 @@ nav { display: flex; gap: 18px; }
 .what { margin: 10px 0 0; font-size: 0.92rem; }
 #go-write { margin-top: 8px; }
 
-/* 대화창과 이름표 */
-.talk { position: relative; margin-top: 34px; }
-.name-tag {
+/* 그림일기의 제목 자리: 어떤 때, 펫은 이렇게 */
+.headline { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 5.8rem; padding-bottom: 12px; }
+.reaction { margin: 0; font-size: 2rem; line-height: 1.4; }
+.reaction-when { display: block; font-size: 1.25rem; color: var(--soft); }
+/* 빨간 색연필 밑줄. 줄이 넘어가면 줄마다 긋는다. */
+.reaction-what {
+  padding-bottom: 5px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M1 7C25 3 62 9 99 4' fill='none' stroke='%23e65a48' stroke-width='3.5' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") left bottom / 100% 10px no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.following { margin: 0; font: 700 1.25rem/1.4 var(--hand); color: var(--soft); }
+
+/* 그림 안의 말풍선: 펫의 오른쪽 빈 하늘에 둔다. */
+.bubble {
   position: absolute;
   z-index: 1;
-  left: 24px;
-  top: -17px;
-  transform: rotate(-4deg);
-  padding: 3px 20px;
-  border-radius: 999px;
-  background: var(--red-deep);
-  color: #fff;
-  font: 1.05rem var(--title);
+  top: 12px;
+  right: 8px;
+  width: 27%; /* 이보다 넓으면 친구를 만나는 자세의 하트를 가린다. */
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 3px solid var(--cocoa);
+  border-radius: var(--hand-box);
+  font: 700 1.4rem/1.3 var(--hand);
 }
-.dialog { padding: 26px 30px 22px; background: var(--talk); border: 3px solid var(--talk-edge); border-radius: 44px 52px 40px 50px; }
-.bubble { margin: 0; font: 1.4rem/1.5 var(--title); }
-.choice { margin: 16px 0 0; font-family: var(--title); }
-.question { display: flex; flex-wrap: wrap; gap: 14px 12px; margin: 12px 0 4px; }
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: -9px;
+  bottom: 14px;
+  width: 15px;
+  height: 15px;
+  background: var(--paper);
+  border-left: 3px solid var(--cocoa);
+  border-bottom: 3px solid var(--cocoa);
+  transform: rotate(45deg);
+}
+/* 그림이 다 펼쳐지지 않는 폭에서는 펫을 가리지 않게 그림 위쪽에 둔다. */
+@media (max-width: 719px) {
+  .bubble { position: relative; top: 0; right: 0; width: auto; margin: 8px 8px 14px; }
+  .bubble::after { left: 50%; bottom: -10px; transform: rotate(-45deg); }
+}
+
+.reply { margin-top: 14px; }
+.reply .sub { margin: 8px 0 0; }
+.question { display: flex; flex-wrap: wrap; gap: 14px 12px; }
+.question:empty { display: none; }
 .question input[type="text"] { flex: 1; min-width: 180px; width: auto; margin: 0; }
 .question .sub { width: 100%; margin: 0; }
 .option::before {
@@ -206,7 +237,6 @@ nav { display: flex; gap: 18px; }
   border-right: 0;
   border-left: 9px solid var(--red);
 }
-#to-reaction { margin-top: 14px; }
 
 /* 장면 칸 */
 .strip { display: flex; flex-wrap: wrap; gap: 18px 12px; list-style: none; margin: 0; padding: 8px 0 6px; }
@@ -310,11 +340,14 @@ textarea {
   .page { padding: 0 10px 14px; }
   .cell { font-size: 1.35rem; }
   .strip li { width: calc(50% - 6px); }
-  .dialog { padding: 26px 20px 20px; border-radius: 32px; }
+  .headline { min-height: 6.8rem; }
+  .reaction { font-size: 1.55rem; }
+  .reaction-when { font-size: 1.05rem; }
+  .bubble { font-size: 1.25rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .picture.appear, .picture .flake, .slot[aria-pressed="true"]::before { animation: none; }
+  .drawing.appear, .picture .flake, .slot[aria-pressed="true"]::before { animation: none; }
   .tab, #change-pet { transition: none; }
 }
 

@@ -31,6 +31,27 @@ const CHOICE_WHY = {
   "먼저 해 보이기": "같은 상황에서 기분이 좋았던 행동을 먼저 해 봐요.",
   "가만히 있기": "지금은 덧붙이지 않고 곁에 있어요.",
 };
+// 그림일기 제목 자리의 큰 문장에 쓰는 말: "어떤 때, 펫은 이렇게"
+const MOOD_WHEN = {
+  "기쁨": "기쁠 때",
+  "편안": "편안할 때",
+  "불안": "불안할 때",
+  "우울": "우울할 때",
+  "짜증": "짜증 날 때",
+  "피곤": "피곤할 때",
+};
+// follow: 따라 하기, show: 먼저 해 보이기, ask: 예측하기
+const ACTION_WORDS = {
+  "폰 보기": { follow: "폰을 봐요", show: "폰을 들어 보여요", ask: "폰을 볼지" },
+  "눕기·자기": { follow: "누워서 쉬어요", show: "누워 보여요", ask: "누워 있을지" },
+  "먹기": { follow: "냠냠 먹어요", show: "먹어 보여요", ask: "뭘 먹을지" },
+  "공부": { follow: "공부해요", show: "공부해 보여요", ask: "공부할지" },
+  "산책·운동": { follow: "몸을 움직여요", show: "움직여 보여요", ask: "몸을 움직일지" },
+  "사람 만나기": { follow: "친구를 만나요", show: "친구를 만나 보여요", ask: "누굴 만날지" },
+  "쇼핑": { follow: "구경을 가요", show: "구경해 보여요", ask: "쇼핑할지" },
+  "청소·정리": { follow: "치우고 정리해요", show: "치워 보여요", ask: "청소할지" },
+  "기타": { follow: "따라 해요", show: "해 보여요", ask: "늘 하던 걸 할지" },
+};
 const OFF_MESSAGE = "AI 설정이 없어 일기를 저장할 수 없어요. .env에 OPENROUTER_API_KEY와 OPENROUTER_MODEL(무료 :free 모델만)을 적고 서버를 다시 켜 주세요.";
 
 const state = {
@@ -139,10 +160,9 @@ function renderChooser() {
   });
 }
 
-// 고른 펫이 나오는 고정된 자리: 얼굴 단추, 대화창 이름표, 빈 일기장.
+// 고른 펫이 나오는 고정된 자리: 얼굴 단추, 빈 일기장.
 function renderPetBadges() {
   $("#pet-face").innerHTML = petSvg("기본", "편안", state.pet, "face");
-  $("#pet-name").textContent = PETS[state.pet].name;
   $("#blank-pet").innerHTML = draw("기본", "기본");
 }
 
@@ -194,6 +214,7 @@ async function tellDiary() {
       $("#diary").value = "";
       $("#date").value = localToday();
       showTab("room");
+      window.scrollTo(0, 0); // 그림일기의 제목 자리부터 보이게 한다.
       await showSaved(result);
     } else {
       label = "다시 들려주기";
@@ -350,6 +371,8 @@ function renderMirror() {
     void stage.offsetWidth; // 애니메이션을 처음부터 다시 돌린다.
     stage.classList.add("appear");
   }
+  // 말풍선이 그림 위쪽에 놓이는 폭에서도 같은 하늘색 안에 있게 한다.
+  stage.parentElement.style.background = SKY[expression] || SKY["기본"];
   $("#bubble").textContent = speech;
 }
 
@@ -392,6 +415,62 @@ function renderStrip() {
   $("#wrong").hidden = !fresh;
 }
 
+// 받침이 있으면 앞의 조사, 없으면 뒤의 조사를 붙인다.
+const josa = (word, closed, open) => word
+  + ((word.charCodeAt(word.length - 1) - 0xAC00) % 28 ? closed : open);
+
+const aheadOf = (situation) => (situation === "기타"
+  ? "앞둔 일이 있으면"
+  : `${josa(situation, "을", "를")} 앞두면`);
+
+// 큰 문장의 첫 줄: 어떤 때인가
+function whenLine(reaction, basis) {
+  const { choice, question } = reaction;
+  if (choice === "예측하기" && question) return aheadOf(question.situation);
+  // 앱을 열었을 때의 따라 하기는 기분이 아니라 지금 시간대의 반복을 따라 한다.
+  if (choice === "따라 하기" && !state.result.record) {
+    const past = state.records.find((r) => r.id === reaction.evidence_ids[0]);
+    if (past) return `${past.time_slot}이 되면`;
+  }
+  // 답을 듣고 감정이 채워진 뒤에도, 되물은 까닭은 그대로 적는다.
+  if (choice === "되묻기" && question && question.kind === "emotion") return "기분을 안 적었을 때";
+  if (basis.planned) return aheadOf(basis.situation);
+  return MOOD_WHEN[basis.emotion] || "기분을 아직 모를 때";
+}
+
+// 큰 문장의 둘째 줄: 펫은 이렇게 한다
+function reactionLine(reaction) {
+  const { choice, pose, question } = reaction;
+  const name = PETS[state.pet].name;
+  const subject = josa(name, "은", "는");
+  const words = ACTION_WORDS[pose] || ACTION_WORDS["기타"];
+  if (choice === "따라 하기") return `${name}도 ${words.follow}`;
+  if (choice === "먼저 해 보이기") return `${subject} 먼저 ${words.show}`;
+  if (choice === "예측하기") {
+    return `${subject} ${(ACTION_WORDS[question.action] || words).ask} 물어봐요`;
+  }
+  if (choice === "되묻기") {
+    return `${subject} ${question.kind === "emotion" ? "기분을" : "왜 그랬는지"} 물어봐요`;
+  }
+  if (choice === "비교하기") return `${subject} 지난날을 나란히 놓아요`;
+  return `${subject} 곁에 가만히 있어요`;
+}
+
+// 제목 자리: 반응이면 큰 문장, 장면을 보는 동안에는 안내나 돌아가는 단추.
+function renderHeadline() {
+  const { scenes, result, view, playing } = state;
+  const basis = (result && result.record) || scenes[mainIndex(scenes)];
+  const ready = Boolean(result && basis) && !playing;
+  const big = ready && view === null;
+  $("#headline").hidden = !(playing || ready);
+  $("#following").hidden = !playing;
+  $("#to-reaction").hidden = !(ready && view !== null);
+  $("#reaction").hidden = !big;
+  if (!big) return;
+  $("#reaction-when").textContent = whenLine(result.reaction, basis);
+  $("#reaction-what").textContent = reactionLine(result.reaction);
+}
+
 function renderRoomView() {
   const { scenes, result, view, playing } = state;
   const basis = result && result.record;
@@ -399,11 +478,12 @@ function renderRoomView() {
   renderPage(shown);
   renderMirror();
   renderStrip();
-  $("#to-reaction").hidden = !(result && view !== null && !playing);
-  $("#reply").hidden = !result || playing;
+  renderHeadline();
+  // 질문의 답 칸은 펫의 말풍선이 그 질문일 때만 둔다.
+  $("#reply").hidden = !result || playing || view !== null;
   if (result) {
-    $("#choice").textContent = `펫이 고른 반응: ${result.reaction.choice}`;
-    $("#choice-why").textContent = CHOICE_WHY[result.reaction.choice] || "";
+    const { choice } = result.reaction;
+    $("#choice-why").textContent = `${choice}: ${CHOICE_WHY[choice] || ""}`;
   }
   $("#evidence").hidden = playing;
 }

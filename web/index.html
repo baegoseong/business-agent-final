@@ -91,25 +91,27 @@
           <p id="when" class="when"></p>
           <div id="moods" class="moods" role="img"></div>
         </div>
-        <div id="pet" class="picture"></div>
+        <div id="headline" class="headline" aria-live="polite" hidden>
+          <h2 id="reaction" class="reaction" hidden>
+            <span id="reaction-when" class="reaction-when"></span>
+            <span id="reaction-what" class="reaction-what"></span>
+          </h2>
+          <p id="following" class="following" hidden>장면을 따라 하는 중이에요</p>
+          <button type="button" id="to-reaction" class="btn option" hidden>펫의 반응 보기</button>
+        </div>
+        <div class="picture">
+          <p id="bubble" class="bubble" aria-live="polite">…</p>
+          <div id="pet" class="drawing"></div>
+        </div>
+        <div id="reply" class="reply" hidden>
+          <div id="question" class="question"></div>
+          <p id="choice-why" class="sub"></p>
+        </div>
         <div id="words" class="manuscript"></div>
         <p id="what" class="what"></p>
         <p id="felt-because" class="sub" hidden></p>
         <button type="button" id="go-write" class="btn primary" hidden>일기 쓰러 가기</button>
       </article>
-
-      <div class="talk">
-        <span id="pet-name" class="name-tag"></span>
-        <div class="dialog">
-          <p id="bubble" class="bubble" aria-live="polite">…</p>
-          <div id="reply" hidden>
-            <p id="choice" class="choice"></p>
-            <p id="choice-why" class="sub"></p>
-            <div id="question" class="question"></div>
-          </div>
-          <button type="button" id="to-reaction" class="btn option" hidden>펫이 건넨 말 보기</button>
-        </div>
-      </div>
 
       <div id="strip-box" hidden>
         <h2 id="strip-title"></h2>
