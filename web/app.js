@@ -481,11 +481,36 @@ function renderRoomView() {
   renderHeadline();
   // 질문의 답 칸은 펫의 말풍선이 그 질문일 때만 둔다.
   $("#reply").hidden = !result || playing || view !== null;
-  if (result) {
-    const { choice } = result.reaction;
-    $("#choice-why").textContent = `${choice}: ${CHOICE_WHY[choice] || ""}`;
-  }
+  if (result) renderThinking(result);
   $("#evidence").hidden = playing;
+}
+
+// 펫의 생각: 무엇을 보고, 무엇 중에서, 누가 왜 골랐는지.
+function renderThinking(result) {
+  const { record, candidates, decision, reaction } = result;
+  const saw = record
+    ? [record.situation, record.emotion || "기분 없음", record.action || "한 일 없음", record.planned ? "앞둔 일" : null]
+    : ["앱을 연 시간대"];
+  if (reaction.evidence_ids.length) saw.push(`지난 기록 ${reaction.evidence_ids.length}건`);
+  $("#think-saw").textContent = saw.filter(Boolean).join(", ");
+
+  const options = $("#think-options");
+  options.replaceChildren();
+  candidates.forEach((choice) => {
+    const chosen = choice === decision.choice;
+    const chip = el("span", choice, chosen ? "think-chip chosen" : "think-chip");
+    if (chosen) chip.append(el("span", " (고름)", "sr-only"));
+    options.append(chip);
+  });
+
+  const why = CHOICE_WHY[decision.choice] || "";
+  const [who, text] = {
+    ai: ["AI가 고른 이유", decision.reason],
+    code: ["규칙이 골랐어요", `고를 수 있는 반응이 하나였어요. ${why}`],
+    fallback: ["정해 둔 순서로 골랐어요", `AI가 답하지 않았어요. ${why}`],
+  }[decision.decided_by] || ["고른 이유", why];
+  $("#think-who").textContent = who;
+  $("#think-why").textContent = text;
 }
 
 // 장면을 차례로 거울에 비춘다. 그 사이에 방이 바뀌면 멈춘다.

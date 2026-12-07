@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from .ai_client import AIError
-from .constants import BAD_EMOTIONS, FALLBACK_ORDER
+from .constants import BAD_EMOTIONS, FALLBACK_ORDER, GOOD_EMOTIONS
 from .patterns import (
     best_good_action,
     find_patterns,
@@ -118,6 +120,58 @@ def open_candidates(records: list[dict], answers: list[dict], today: str, time_s
     return _ordered(found)
 
 
+def _mood_count(records: list[dict]) -> str:
+    good = sum(r.get("emotion") in GOOD_EMOTIONS for r in records)
+    bad = sum(r.get("emotion") in BAD_EMOTIONS for r in records)
+    return f"그 뒤 좋았던 기록 {good}번, 힘들었던 기록 {bad}번"
+
+
+def candidate_facts(candidates: list[str], records: list[dict], answers: list[dict], *, trigger: str,
+                    new_record: dict | None = None, today: str | None = None,
+                    time_slot: str | None = None) -> dict:
+    """AI가 고를 때 보는 후보별 근거. 기록에서 센 값만 담고 일기 글은 담지 않는다."""
+    by_id = {r["id"]: r for r in records}
+
+    def repeated(pattern):
+        items = [by_id[i] for i in pattern["record_ids"]]
+        return (f"상황 {pattern['situation']}, 행동 {pattern['action']}: "
+                f"서로 다른 {pattern['days']}일 반복. {_mood_count(items)}")
+
+    facts = {}
+    for choice in candidates:
+        if choice == "따라 하기":
+            found = [pattern_of(records, new_record)] if trigger == "save" else find_patterns(records, time_slot)
+            if found and found[0]:
+                facts[choice] = repeated(found[0])
+        elif choice == "예측하기":
+            target = (prediction_target(records, answers, new_record) if trigger == "save"
+                      else open_prediction_target(records, answers, today))
+            if target:
+                pair = (target["situation"], target["action"])
+                said = Counter(
+                    a.get("answer") for a in answers
+                    if a.get("kind") == "prediction" and (a.get("situation"), a.get("action")) == pair
+                )
+                facts[choice] = (f"{repeated(target['pattern'])}. 전에 이 예측에 "
+                                 f"'맞아' {said['맞아']}번, '아니야' {said['아니야']}번")
+        elif choice == "되묻기":
+            facts[choice] = ("방금 장면에 감정이 없음" if new_record.get("emotion") is None
+                             else "힘든 감정인데 이유가 없음")
+        elif choice == "비교하기":
+            pair = latest_good_and_bad(records, new_record["situation"])
+            if pair:
+                good, bad = pair
+                facts[choice] = (f"같은 상황에서 좋았던 장면: 행동 {good.get('action') or '없음'}, {good['emotion']}. "
+                                 f"힘들었던 장면: 행동 {bad.get('action') or '없음'}, {bad['emotion']}")
+        elif choice == "먼저 해 보이기":
+            group = best_good_action(records, new_record["situation"], exclude_id=new_record["id"])
+            if group:
+                facts[choice] = f"같은 상황에서 행동 {group['action']} 뒤에 좋았던 기록 {len(group['records'])}번"
+        else:
+            facts[choice] = "덧붙일 근거 없음"
+    return facts
+
+
 def decide(candidates: list[str], ai, context: dict) -> dict:
     """후보가 하나면 코드가, 둘 이상이면 AI가 고른다. AI가 실패하면 정해 둔 순서."""
     if not candidates:
@@ -147,8 +201,8 @@ def decide(candidates: list[str], ai, context: dict) -> dict:
 
 
 def judge(records: list[dict], answers: list[dict], *, trigger: str, ai=None, new_record: dict | None = None,
-          today: str | None = None, time_slot: str | None = None) -> dict:
-    """후보 정하기 → 고르기 → 반응 만들기. 파일은 쓰지 않는다."""
+          today: str | None = None, time_slot: str | None = None, recent: list[str] | None = None) -> dict:
+    """후보 정하기 → 고르기 → 반응 만들기. 파일은 쓰지 않는다. recent는 최근에 고른 반응들."""
     from .reaction import build_reaction  # reaction이 이 모듈을 쓰므로 여기서 가져온다.
 
     if trigger == "save":
@@ -168,6 +222,9 @@ def judge(records: list[dict], answers: list[dict], *, trigger: str, ai=None, ne
         "trigger": trigger,
         "new_record": item,
         "details": {c: DETAILS[c] for c in candidates},
+        "facts": candidate_facts(candidates, records, answers, trigger=trigger,
+                                 new_record=new_record, today=today, time_slot=time_slot),
+        "recent_choices": list(recent or []),
     }
     decision = decide(candidates, ai, context)
     reaction = build_reaction(

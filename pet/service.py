@@ -49,7 +49,7 @@ class PetService:
             basis = self._basis(records)
             outcome = judge(
                 self._history(records, basis), self.store.answers,
-                trigger="save", ai=self.ai, new_record=basis,
+                trigger="save", ai=self.ai, new_record=basis, recent=self._recent_choices(),
             )
             return {
                 "saved": True,
@@ -91,7 +91,7 @@ class PetService:
             record = self.store.add_record(built)
             outcome = judge(
                 self.store.records, self.store.answers,
-                trigger="save", ai=self.ai, new_record=record,
+                trigger="save", ai=self.ai, new_record=record, recent=self._recent_choices(),
             )
             return {"record": record, **self._finish("save", record["id"], outcome, now)}
 
@@ -100,8 +100,13 @@ class PetService:
             outcome = judge(
                 self.store.records, self.store.answers, trigger="open", ai=self.ai,
                 today=now.date().isoformat(), time_slot=time_slot_of(now.hour),
+                recent=self._recent_choices(),
             )
             return self._finish("open", None, outcome, now)
+
+    def _recent_choices(self) -> list[str]:
+        """최근에 고른 반응 3개(오래된 것부터)."""
+        return [d["choice"] for d in self.store.decisions[-3:]]
 
     def _finish(self, trigger: str, record_id: str | None, outcome: dict, now: datetime) -> dict:
         """선택 이유를 저장하고 근거 일기를 붙인다."""

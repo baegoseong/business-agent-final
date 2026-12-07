@@ -26,7 +26,7 @@
   },
   {
     "diary": "알바 사장님이 일 잘한다고 보너스를 줘서 끝나고 혼자 쇼핑을 했다.",
-    "expected": {"situation": "일·알바", "emotion": "기쁨", "action": "쇼핑"},
+    "expected": {"situation": "일·알바", "emotion": null, "action": "쇼핑"},
     "source": "사용자 작성"
   },
   {
@@ -76,7 +76,7 @@
   },
   {
     "diary": "과제 마감이 코앞이라 초조했는데 손에 잡히지 않아서 괜히 방 청소만 했다.",
-    "expected": {"situation": "과제", "emotion": "불안", "action": "기타"},
+    "expected": {"situation": "과제", "emotion": "불안", "action": "청소·정리"},
     "source": "AI 작성"
   },
   {

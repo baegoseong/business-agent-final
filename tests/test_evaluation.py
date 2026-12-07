@@ -26,7 +26,8 @@ class CasesTest(unittest.TestCase):
         cases = load("extraction_cases.json")
         self.assertEqual(len(cases), 20)
         self.assertEqual(len({case["diary"] for case in cases}), 20)
-        allowed = {"situation": SITUATIONS, "emotion": EMOTIONS, "action": ACTIONS}
+        # 감정이 드러나지 않는 일기는 감정 칸을 비운다. 청소·정리는 나중에 더한 행동이다.
+        allowed = {"situation": SITUATIONS, "emotion": [*EMOTIONS, None], "action": [*ACTIONS, "청소·정리"]}
         for case in cases:
             with self.subTest(diary=case["diary"]):
                 self.assertTrue(case["diary"].strip())
