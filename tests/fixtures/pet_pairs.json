@@ -43,12 +43,12 @@
     {
       "diary": "과제를 공부하며 보냈다. 마음이 편했다.",
       "fields": {"date": "2026-12-01", "situation": "과제", "emotion": "편안", "action": "공부", "time_slot": "밤", "reason": null, "planned": false},
-      "expected": {"펫 A": "따라 하기", "펫 B": "비교하기"}
+      "expected": {"펫 A": "따라 하기", "펫 B": "가만히 있기"}
     },
     {
       "diary": "알바를 마치고 기분 좋게 쇼핑했다.",
       "fields": {"date": "2026-12-01", "situation": "일·알바", "emotion": "기쁨", "action": "쇼핑", "time_slot": "저녁", "reason": null, "planned": false},
-      "expected": {"펫 A": "비교하기", "펫 B": "따라 하기"}
+      "expected": {"펫 A": "가만히 있기", "펫 B": "따라 하기"}
     },
     {
       "diary": "다음 주 아침에 발표가 있다.",

@@ -176,7 +176,11 @@ def notebook_view(records: list[dict], answers: list[dict]) -> dict:
             "learning": [{**r, "text": summary(r)} for r in rows if not r["conclusion"]],
             "asked": asked_helps(answers, emotion),
         })
+    # 기분이 좋았던 이유: 나중에 힘든 날에 쓸 수 있게 모아 둔다(최근 5개).
+    good = [r for r in records if r.get("emotion") in GOOD_EMOTIONS and r.get("reason")]
+    good.sort(key=lambda r: (r["date"], r.get("seq", 0)), reverse=True)
     return {
         "pending": {"emotion": pending["emotion"], "action": pending["action"]} if pending else None,
         "emotions": emotions,
+        "good_reasons": [{"date": r["date"], "emotion": r["emotion"], "reason": r["reason"]} for r in good[:5]],
     }

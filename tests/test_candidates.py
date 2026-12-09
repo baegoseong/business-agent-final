@@ -7,7 +7,7 @@
 import unittest
 
 from pet.judgement import open_candidates, save_candidates
-from tests.helpers import (ASK, BAD_EMOTIONS, COMPARE, DEMO, FOLLOW, IDLE, PREDICT,
+from tests.helpers import (ASK, BAD_EMOTIONS, COMPARE, DEMO, FOLLOW, IDLE, PREDICT, REMEMBER,
                            TODAY, day, rec)
 
 
@@ -118,14 +118,20 @@ class CompareTest(unittest.TestCase):
         new = rec("과제", emotion="불안", reason="마감 때문에")
         self.assertEqual(saved([rec("과제", emotion="편안")], new), [COMPARE])
 
-    def test_new_good_with_an_earlier_bad(self):
+    def test_not_on_a_good_day(self):
+        """힘든 날에만 비교한다(좋은 날에 힘든 날을 꺼내지 않는다)."""
         history = [rec("과제", emotion="불안", reason="마감 때문에")]
-        self.assertEqual(saved(history, rec("과제", emotion="편안")), [COMPARE])
+        self.assertEqual(saved(history, rec("과제", emotion="편안")), [IDLE])
 
     def test_both_already_in_the_history(self):
         history = [rec("과제", emotion="편안"),
                    rec("과제", emotion="불안", reason="마감 때문에")]
-        self.assertEqual(saved(history, rec("과제")), [ASK, COMPARE])
+        self.assertEqual(saved(history, rec("과제", emotion="짜증", reason="조원")), [COMPARE])
+
+    def test_other_is_not_one_situation(self):
+        """'기타'는 어디에도 안 맞는 일을 모은 칸이라 같은 상황으로 보지 않는다."""
+        history = [rec("기타", emotion="편안"), rec("기타", emotion="불안", reason="그냥")]
+        self.assertEqual(saved(history, rec("기타", emotion="짜증", reason="조원")), [IDLE])
 
     def test_only_good_or_only_bad(self):
         self.assertEqual(saved([rec("과제", emotion="편안")], rec("과제", emotion="기쁨")), [IDLE])
@@ -146,10 +152,10 @@ class CompareTest(unittest.TestCase):
         new = rec("과제", emotion="불안", date="2026-12-10", planned=True)
         self.assertEqual(saved([rec("과제", emotion="편안")], new), [IDLE])
 
-    def test_new_planned_record_can_compare_the_normal_records(self):
+    def test_new_planned_record_with_a_bad_emotion_can_compare(self):
         history = [rec("과제", emotion="편안"),
                    rec("과제", emotion="불안", reason="마감 때문에")]
-        new = rec("과제", date="2026-12-10", planned=True)
+        new = rec("과제", emotion="불안", date="2026-12-10", planned=True)
         self.assertEqual(saved(history, new), [COMPARE])
 
 
@@ -190,11 +196,26 @@ class DemonstrateTest(unittest.TestCase):
         self.assertIn(DEMO, saved(newer, self.bad_now(), ASKED + [skip]))
 
     def test_good_emotion_now(self):
-        self.assertEqual(saved(helped(1, "산책·운동"), rec("과제", emotion="기쁨")), [COMPARE])
+        self.assertEqual(saved(helped(1, "산책·운동"), rec("과제", emotion="기쁨")), [IDLE])
 
     def test_new_planned_record_with_a_bad_emotion(self):
         new = rec("휴식", emotion="불안", date="2026-12-10", planned=True)
         self.assertEqual(saved(helped(1, "산책·운동"), new), [DEMO])
+
+
+class RememberTest(unittest.TestCase):
+    """좋은 기분에 이유가 있으면 그 이유를 기억해 둔다."""
+
+    def test_good_feeling_with_a_reason(self):
+        new = rec("기타", emotion="기쁨", reason="방 구조가 마음에 들어서")
+        self.assertEqual(saved([rec("기타", emotion="불안", reason="그냥")], new), [REMEMBER])
+
+    def test_without_a_reason(self):
+        self.assertEqual(saved([rec("과제")], rec("과제", emotion="기쁨")), [IDLE])
+
+    def test_bad_feeling_is_not_remembered(self):
+        new = rec("과제", emotion="불안", reason="마감")
+        self.assertNotIn(REMEMBER, saved([rec("과제")], new))
 
 
 class AskHelpsTest(unittest.TestCase):
@@ -223,7 +244,7 @@ class SeveralCandidatesTest(unittest.TestCase):
     def test_follow_and_compare(self):
         history = studied(1, 2) + [rec("과제", emotion="불안", reason="마감", date=day(3))]
         [new] = studied(4)
-        self.assertEqual(saved(history, new), [FOLLOW, COMPARE])
+        self.assertEqual(saved(history, new), [FOLLOW])
 
     def test_demonstrate_follow_compare_ask(self):
         history = studied(1, 2) + helped(4, "산책·운동", situation="휴식")

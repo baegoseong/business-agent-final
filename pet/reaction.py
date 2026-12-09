@@ -167,6 +167,10 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
         return _reaction(choice, pose_of(row["action"]), "편안", speech, question=question,
                          evidence_ids=row["record_ids"])
 
+    if choice == "기억하기":
+        record = _need(new_record, choice)
+        return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았구나! 기억해 둘게.")
+
     if choice == "가만히 있기":
         speech = OPEN_SPEECH if trigger == "open" else STILL_SPEECH
         return _reaction(choice, "기본", new_emotion, speech)

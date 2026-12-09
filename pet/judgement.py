@@ -5,7 +5,7 @@ AI는 고르지 않는다. 단계마다 해당했는지와 그 까닭을 남겨 
 
 from __future__ import annotations
 
-from .constants import BAD_EMOTIONS
+from .constants import BAD_EMOTIONS, GOOD_EMOTIONS
 from .experiment import CONCLUDE_AT, HELPED, asked_helps, pending_trial, suggestion
 from .patterns import find_patterns, is_first_situation, latest_good_and_bad, pattern_of
 
@@ -73,6 +73,7 @@ STEPS = [
     ("suggest", "먼저 해 보이기", "이 기분일 때 해 볼 행동"),
     ("ask_helps", "되묻기", "도움이 되는 행동을 아는지"),
     ("follow", "따라 하기", "여러 날 반복한 행동"),
+    ("remember", "기억하기", "좋았던 이유"),
     ("compare", "비교하기", "같은 상황의 좋았던 날과 힘든 날"),
     ("ask_reason", "되묻기", "힘든 이유"),
     ("still", "가만히 있기", "곁에 있기"),
@@ -143,17 +144,19 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
                 return False, "처음 있는 일이라 아직 아는 게 없어.", {}
             target = prediction_target(records, answers, record)
             if not target:
-                return False, "앞둔 일이 있는데, 그때 늘 하던 건 아직 없어.", {}
+                return False, "", {}
         return True, (f"{SITUATION_WHEN.get(target['situation'], '그럴 때')}마다 "
                       f"{josa(talk(target['action']), '을', '를')} 했었지. 벌써 {target['pattern']['days']}번이야."), \
             {"target": target}
 
     if step == "ask_emotion":
         if planned:
-            return False, "", {}
+            return False, "곧 있을 일이구나.", {}
         if emotion is None:
             return True, "기분이 안 적혀 있네.", {}
-        return False, f"오늘은 {FELT[emotion]}구나.", {}
+        if emotion in BAD_EMOTIONS:
+            return False, f"오늘은 {FELT[emotion]}구나.", {}
+        return False, "", {}  # 좋은 기분은 기억하기나 가만히 있기에서 말한다.
 
     if step == "suggest":
         if emotion not in BAD_EMOTIONS:
@@ -192,8 +195,17 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
                     f"{josa(talk(pattern['action']), '을', '를')} 벌써 {pattern['days']}번 했네.")
         return True, note, {"pattern": pattern}
 
+    if step == "remember":
+        if emotion not in GOOD_EMOTIONS or not record.get("reason"):
+            return False, "", {}
+        reason = record["reason"].strip().rstrip(".")
+        clause = reason if reason.endswith(("서", "때문에", "덕분에")) else f"'{reason}' 덕분에"
+        return True, f"{clause} 기분이 좋구나.", {}
+
     if step == "compare":
-        if first or not latest_good_and_bad(records, record["situation"]):
+        # 힘든 날에만 같은 상황의 좋았던 날을 함께 본다. '기타'끼리는 같은 상황이 아니다.
+        if (emotion not in BAD_EMOTIONS or record["situation"] == "기타" or first
+                or not latest_good_and_bad(records, record["situation"])):
             return False, "", {}
         return True, f"{SITUATION_WHEN.get(record['situation'], '그럴 때')} 좋았던 날도, 힘들었던 날도 있었어.", {}
 
@@ -202,6 +214,8 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             return False, "", {}
         return True, f"왜 {FELT[emotion]}는지는 안 적혀 있네.", {}
 
+    if emotion in GOOD_EMOTIONS:
+        return True, "오늘은 기분 좋은 날이네.", {}
     return True, "지금은 더 할 게 없어 보여.", {}
 
 
@@ -211,6 +225,7 @@ THEN = {
     "ask_emotion": "그래서 기분을 물어보기로 했어.",
     "ask_helps": "그래서 물어보기로 했어.",
     "follow": "그래서 나도 따라 해 보기로 했어.",
+    "remember": "그래서 좋았던 이유를 기억해 두기로 했어.",
     "compare": "그래서 좋았던 날과 힘들었던 날을 나란히 놓아 보기로 했어.",
     "ask_reason": "그래서 왜 그랬는지 물어보기로 했어.",
     "still": "그래서 오늘은 옆에 가만히 있기로 했어.",
@@ -248,6 +263,7 @@ def _plan(step: str, data: dict) -> str:
         "predict": "이번에도 그럴지 궁금해.",
         "ask_emotion": "그때 기분이 어땠는지 알고 싶어.",
         "follow": "자주 하던 거, 나도 따라 해 볼게.",
+        "remember": "좋았던 이유, 노트에 적어 둘게.",
         "compare": "좋았던 날이랑 힘들었던 날, 나란히 놓고 볼래.",
         "ask_reason": "왜 그랬는지 알고 싶어.",
         "still": "오늘은 그냥 옆에 있을게.",

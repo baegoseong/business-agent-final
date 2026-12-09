@@ -51,7 +51,11 @@ def rank_actions(records: list[dict]) -> list[dict]:
 
 
 def find_patterns(records: list[dict], time_slot: str | None = None) -> list[dict]:
-    """상황과 행동이 같은 일반 기록이 서로 다른 날 3번 이상인 것."""
+    """상황과 행동이 같은 일반 기록이 서로 다른 날 3번 이상인 것.
+
+    '기타'는 어디에도 맞지 않는 일을 모은 칸이라 같은 상황으로 묶지 않는다.
+    """
+    records = [r for r in records if r["situation"] != "기타"]
     if time_slot is not None:
         records = [r for r in records if r.get("time_slot") == time_slot]
     return [

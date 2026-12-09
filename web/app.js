@@ -6,7 +6,7 @@ const $ = (selector) => document.querySelector(selector);
 const PET_KEY = "pet";
 const SCENE_MS = 2200;
 // 이 선택들은 따로 정한 자세가 없어, 기준 장면의 자세를 이어서 보여 준다.
-const MIRROR_CHOICES = ["비교하기", "되묻기", "가만히 있기"];
+const MIRROR_CHOICES = ["비교하기", "되묻기", "가만히 있기", "기억하기"];
 const GOOD = ["기쁨", "편안"];
 const BAD = ["불안", "우울", "짜증", "피곤"];
 const MOODS = [...GOOD, ...BAD];
@@ -425,6 +425,7 @@ function whenLine(reaction, basis) {
   const { choice, question } = reaction;
   if (choice === "예측하기" && question) return aheadOf(question.situation);
   if (choice === "확인하기") return question ? "해 보기로 한 게 있으면" : "해 본 결과가 들어오면";
+  if (choice === "기억하기") return MOOD_WHEN[basis.emotion];
   // 앱을 열었을 때의 따라 하기는 기분이 아니라 지금 시간대의 반복을 따라 한다.
   if (choice === "따라 하기" && !state.result.record) {
     const past = state.records.find((r) => r.id === reaction.evidence_ids[0]);
@@ -453,6 +454,7 @@ function reactionLine(reaction) {
     return `${subject} ${what} 물어봐요`;
   }
   if (choice === "비교하기") return `${subject} 지난날을 나란히 놓아요`;
+  if (choice === "기억하기") return `${subject} 좋았던 이유를 기억해요`;
   return `${subject} 곁에 가만히 있어요`;
 }
 
@@ -799,6 +801,16 @@ function renderNotebook(book) {
     box.append(el("p", `결과를 기다리는 실험: ${FEEL_WHEN[book.pending.emotion]} ${book.pending.action}`, "pending"));
   }
   const grid = el("div", null, "notebook-grid");
+  if (book.good_reasons.length) {
+    const card = el("article", null, "note good-reasons");
+    card.append(el("h3", "기분이 좋았던 이유"));
+    const list = document.createElement("ul");
+    book.good_reasons.forEach((item) => {
+      list.append(el("li", `${dayName(item.date)}: ${item.reason}`, "known good"));
+    });
+    card.append(list);
+    grid.append(card);
+  }
   book.emotions.forEach((entry) => {
     const card = el("article", null, "note");
     card.append(el("h3", FEEL_WHEN[entry.emotion]));

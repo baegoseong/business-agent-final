@@ -266,6 +266,7 @@ nav { display: flex; gap: 18px; }
 .note li.known.good { border-color: var(--teal); font-weight: 600; }
 .note li.known.bad { border-color: var(--rule); }
 .note li.unknown { color: var(--soft); }
+.note.good-reasons { grid-column: 1 / -1; }
 
 @media (max-width: 600px) {
   .notebook-grid { grid-template-columns: minmax(0, 1fr); }

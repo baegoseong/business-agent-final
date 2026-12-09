@@ -282,7 +282,8 @@ class EvidenceDiaryTest(unittest.TestCase):
         demonstrated = self.save(2, "힘든 날", action=None, emotion="불안", reason="마감")
         self.assertEqual(demonstrated["decision"]["choice"], DEMO)
         self.assert_evidence_diaries(demonstrated)
-        compared = self.save(3, "괜찮은 날", action=None, emotion="기쁨")
+        self.service.answer_helps("피곤", None, NOW)  # 피곤할 때 해 볼 행동은 묻지 않게
+        compared = self.save(3, "지친 날", action=None, emotion="피곤", reason="밤새서")
         self.assertEqual(compared["decision"]["choice"], COMPARE)
         self.assert_evidence_diaries(compared)
 
