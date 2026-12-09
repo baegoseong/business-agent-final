@@ -1,30 +1,13 @@
-"""펫의 판단: 코드가 후보를 정하고, 둘 이상일 때만 AI가 고른다."""
+"""펫의 판단: 에이전트(코드)가 정해 둔 순서대로 살피고, 가장 먼저 해당하는 것을 고른다.
+
+AI는 고르지 않는다. 단계마다 해당했는지와 그 까닭을 남겨 화면에 보여 준다.
+"""
 
 from __future__ import annotations
 
-from collections import Counter
-
-from .ai_client import AIError
-from .constants import BAD_EMOTIONS, FALLBACK_ORDER, GOOD_EMOTIONS
-from .patterns import (
-    best_good_action,
-    find_patterns,
-    is_first_situation,
-    latest_good_and_bad,
-    pattern_of,
-)
-
-# AI의 선택 호출에 보내는 항목. 일기 원문은 보내지 않는다.
-CONTEXT_KEYS = ("situation", "emotion", "action", "time_slot", "reason")
-
-DETAILS = {
-    "따라 하기": "여러 날 반복한 행동을 펫이 따라 한다",
-    "예측하기": "예정된 상황에서 늘 하던 행동을 할 것 같은지 묻는다",
-    "되묻기": "비어 있는 감정이나 이유를 하나만 묻는다",
-    "비교하기": "같은 상황의 좋았던 날과 힘들었던 날을 함께 보여 준다",
-    "먼저 해 보이기": "같은 상황에서 기분이 좋았던 행동을 펫이 먼저 해 보인다",
-    "가만히 있기": "아무것도 하지 않고 곁에 있는다",
-}
+from .constants import BAD_EMOTIONS
+from .experiment import CONCLUDE_AT, HELPED, asked_helps, pending_trial, suggestion
+from .patterns import find_patterns, is_first_situation, latest_good_and_bad, pattern_of
 
 
 def blocked_predictions(records: list[dict], answers: list[dict]) -> set:
@@ -81,154 +64,260 @@ def open_prediction_target(records: list[dict], answers: list[dict], today: str)
     return None
 
 
-def _ordered(found: set) -> list[str]:
-    return [c for c in FALLBACK_ORDER if c in found] or ["가만히 있기"]
+
+# (단계, 고르는 반응, 접힌 칸에 보이는 이름). 이 순서대로 살핀다.
+STEPS = [
+    ("check", "확인하기", "해 보기로 한 실험"),
+    ("predict", "예측하기", "앞둔 일의 반복"),
+    ("ask_emotion", "되묻기", "적힌 기분"),
+    ("suggest", "먼저 해 보이기", "이 기분일 때 해 볼 행동"),
+    ("ask_helps", "되묻기", "도움이 되는 행동을 아는지"),
+    ("follow", "따라 하기", "여러 날 반복한 행동"),
+    ("compare", "비교하기", "같은 상황의 좋았던 날과 힘든 날"),
+    ("ask_reason", "되묻기", "힘든 이유"),
+    ("still", "가만히 있기", "곁에 있기"),
+]
+OPEN_STEPS = ("check", "predict", "follow", "still")
+ASK_KIND = {"ask_emotion": "emotion", "ask_helps": "helps", "ask_reason": "reason"}
+WHEN = {"불안": "불안할 때", "우울": "우울할 때", "짜증": "짜증 날 때", "피곤": "피곤할 때"}
 
 
-def save_candidates(records: list[dict], answers: list[dict], new_record: dict) -> list[str]:
-    """일기를 저장했을 때의 후보. new_record는 이미 records에 들어 있다."""
-    situation = new_record["situation"]
-    emotion = new_record.get("emotion")
-    planned = bool(new_record.get("planned"))
-    found = set()
-
-    if not planned and (emotion is None or (emotion in BAD_EMOTIONS and not new_record.get("reason"))):
-        found.add("되묻기")
-
-    # 처음 겪는 상황에서는 되묻기나 가만히 있기만 고른다.
-    if is_first_situation(records, situation, exclude_id=new_record["id"]):
-        return _ordered(found)
-
-    if planned and prediction_target(records, answers, new_record):
-        found.add("예측하기")
-    if not planned and pattern_of(records, new_record):
-        found.add("따라 하기")
-    if latest_good_and_bad(records, situation):
-        found.add("비교하기")
-    if emotion in BAD_EMOTIONS and best_good_action(records, situation, exclude_id=new_record["id"]):
-        found.add("먼저 해 보이기")
-    return _ordered(found)
+def josa(word: str, closed: str, open_: str) -> str:
+    """받침이 있으면 앞의 조사, 없으면 뒤의 조사."""
+    last = word[-1]
+    has = "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 != 0
+    return word + (closed if has else open_)
 
 
-def open_candidates(records: list[dict], answers: list[dict], today: str, time_slot: str) -> list[str]:
-    """앱을 열었을 때의 후보: 예측하기, 따라 하기, 없으면 가만히 있기."""
-    found = set()
-    if open_prediction_target(records, answers, today):
-        found.add("예측하기")
-    if find_patterns(records, time_slot):
-        found.add("따라 하기")
-    return _ordered(found)
+def when(emotion: str) -> str:
+    return WHEN.get(emotion, f"{emotion}일 때")
 
 
-def _mood_count(records: list[dict]) -> str:
-    good = sum(r.get("emotion") in GOOD_EMOTIONS for r in records)
-    bad = sum(r.get("emotion") in BAD_EMOTIONS for r in records)
-    return f"그 뒤 좋았던 기록 {good}번, 힘들었던 기록 {bad}번"
+# 펫이 말할 때 쓰는 이름: 목록 이름 대신 말하듯이.
+TALK = {
+    "폰 보기": "폰 보기", "눕기·자기": "눕기", "먹기": "먹기", "공부": "공부",
+    "산책·운동": "산책", "사람 만나기": "사람 만나기", "쇼핑": "쇼핑", "청소·정리": "청소", "기타": "그거",
+}
+SITUATION_WHEN = {
+    "발표·시험": "시험이나 발표 때", "과제": "과제할 때", "일·알바": "일할 때",
+    "인간관계": "사람 때문에 신경 쓸 때", "휴식": "쉴 때", "기타": "그럴 때",
+}
+FELT = {"기쁨": "기뻤", "편안": "편안했", "불안": "불안했", "우울": "우울했", "짜증": "짜증 났", "피곤": "피곤했"}
 
 
-def candidate_facts(candidates: list[str], records: list[dict], answers: list[dict], *, trigger: str,
-                    new_record: dict | None = None, today: str | None = None,
-                    time_slot: str | None = None) -> dict:
-    """AI가 고를 때 보는 후보별 근거. 기록에서 센 값만 담고 일기 글은 담지 않는다."""
-    by_id = {r["id"]: r for r in records}
+def talk(action: str) -> str:
+    return TALK.get(action, action)
 
-    def repeated(pattern):
-        items = [by_id[i] for i in pattern["record_ids"]]
-        return (f"상황 {pattern['situation']}, 행동 {pattern['action']}: "
-                f"서로 다른 {pattern['days']}일 반복. {_mood_count(items)}")
 
-    facts = {}
-    for choice in candidates:
-        if choice == "따라 하기":
-            found = [pattern_of(records, new_record)] if trigger == "save" else find_patterns(records, time_slot)
-            if found and found[0]:
-                facts[choice] = repeated(found[0])
-        elif choice == "예측하기":
-            target = (prediction_target(records, answers, new_record) if trigger == "save"
-                      else open_prediction_target(records, answers, today))
-            if target:
-                pair = (target["situation"], target["action"])
-                said = Counter(
-                    a.get("answer") for a in answers
-                    if a.get("kind") == "prediction" and (a.get("situation"), a.get("action")) == pair
-                )
-                facts[choice] = (f"{repeated(target['pattern'])}. 전에 이 예측에 "
-                                 f"'맞아' {said['맞아']}번, '아니야' {said['아니야']}번")
-        elif choice == "되묻기":
-            facts[choice] = ("방금 장면에 감정이 없음" if new_record.get("emotion") is None
-                             else "힘든 감정인데 이유가 없음")
-        elif choice == "비교하기":
-            pair = latest_good_and_bad(records, new_record["situation"])
-            if pair:
-                good, bad = pair
-                facts[choice] = (f"같은 상황에서 좋았던 장면: 행동 {good.get('action') or '없음'}, {good['emotion']}. "
-                                 f"힘들었던 장면: 행동 {bad.get('action') or '없음'}, {bad['emotion']}")
-        elif choice == "먼저 해 보이기":
-            group = best_good_action(records, new_record["situation"], exclude_id=new_record["id"])
-            if group:
-                facts[choice] = f"같은 상황에서 행동 {group['action']} 뒤에 좋았던 기록 {len(group['records'])}번"
+def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
+    """한 단계를 살핀다. (해당하는가, 펫의 속마음 한 줄, 반응에 넘길 값)
+
+    속마음이 빈 글이면 이번 일기와 상관없는 단계라 화면에 보이지 않는다.
+    """
+    record = ctx["new_record"]
+    records, answers = ctx["records"], ctx["answers"]
+    emotion = record.get("emotion") if record else None
+    planned = bool(record and record.get("planned"))
+    first = bool(record) and is_first_situation(records, record["situation"], exclude_id=record["id"])
+
+    if step == "check":
+        resolved = ctx.get("resolved")
+        if resolved:
+            trial = resolved["trial"]
+            return True, f"{talk(trial['action'])} 해 보기로 했었지. 그 결과가 들어왔어.", {"resolved": resolved}
+        trial = pending_trial(answers)
+        if trial:
+            return True, (f"{when(trial['emotion'])} {talk(trial['action'])} 해 보기로 했었지. "
+                          "아직 어땠는지 못 들었어."), {"trial": trial}
+        return False, "해 보기로 한 건 아직 없네.", {}
+
+    if step == "predict":
+        if ctx["trigger"] == "open":
+            target = open_prediction_target(records, answers, ctx["today"])
+            if not target:
+                return False, "", {}
         else:
-            facts[choice] = "덧붙일 근거 없음"
-    return facts
+            if not planned:
+                return False, "", {}
+            if first:
+                return False, "처음 있는 일이라 아직 아는 게 없어.", {}
+            target = prediction_target(records, answers, record)
+            if not target:
+                return False, "앞둔 일이 있는데, 그때 늘 하던 건 아직 없어.", {}
+        return True, (f"{SITUATION_WHEN.get(target['situation'], '그럴 때')}마다 "
+                      f"{josa(talk(target['action']), '을', '를')} 했었지. 벌써 {target['pattern']['days']}번이야."), \
+            {"target": target}
+
+    if step == "ask_emotion":
+        if planned:
+            return False, "", {}
+        if emotion is None:
+            return True, "기분이 안 적혀 있네.", {}
+        return False, f"오늘은 {FELT[emotion]}구나.", {}
+
+    if step == "suggest":
+        if emotion not in BAD_EMOTIONS:
+            return False, "", {}
+        row = suggestion(records, answers, emotion)
+        if not row:
+            return False, "", {}
+        action = talk(row["action"])
+        if row["conclusion"]:
+            note = f"{when(emotion)} {josa(action, '은', '는')} {row['good'] + row['bad']}번 중 {row['good']}번 도움이 됐어."
+        elif row["good"]:
+            note = f"{when(emotion)} {josa(action, '을', '를')} 하고 나서 나아진 적이 {row['good']}번 있었어."
+        else:
+            note = f"{when(emotion)} {josa(action, '이', '가')} 도움이 된다고 했었지."
+        return True, note, {"row": row, "emotion": emotion}
+
+    if step == "ask_helps":
+        if emotion not in BAD_EMOTIONS or suggestion(records, answers, emotion):
+            return False, "", {}
+        if asked_helps(answers, emotion):
+            return False, f"{when(emotion)} 뭐가 도움이 되는지는 전에 물어봤었지.", {}
+        return True, f"근데 {when(emotion)} 뭘 하면 나아지는지 아직 몰라.", {"emotion": emotion}
+
+    if step == "follow":
+        if ctx["trigger"] == "open":
+            found = find_patterns(records, ctx["time_slot"])
+            if not found:
+                return False, "", {}
+            pattern = found[0]
+            note = f"이 시간엔 {josa(talk(pattern['action']), '을', '를')} 자주 했지. 벌써 {pattern['days']}번이야."
+        else:
+            pattern = None if planned else pattern_of(records, record)
+            if not pattern:
+                return False, "", {}
+            note = (f"{SITUATION_WHEN.get(pattern['situation'], '그럴 때')} "
+                    f"{josa(talk(pattern['action']), '을', '를')} 벌써 {pattern['days']}번 했네.")
+        return True, note, {"pattern": pattern}
+
+    if step == "compare":
+        if first or not latest_good_and_bad(records, record["situation"]):
+            return False, "", {}
+        return True, f"{SITUATION_WHEN.get(record['situation'], '그럴 때')} 좋았던 날도, 힘들었던 날도 있었어.", {}
+
+    if step == "ask_reason":
+        if planned or emotion not in BAD_EMOTIONS or record.get("reason"):
+            return False, "", {}
+        return True, f"왜 {FELT[emotion]}는지는 안 적혀 있네.", {}
+
+    return True, "지금은 더 할 게 없어 보여.", {}
 
 
-def decide(candidates: list[str], ai, context: dict) -> dict:
-    """후보가 하나면 코드가, 둘 이상이면 AI가 고른다. AI가 실패하면 정해 둔 순서."""
-    if not candidates:
-        raise ValueError("candidates(후보): 후보가 비어 있어요.")
-
-    def decision(choice, decided_by, how):
-        detail = (context or {}).get("details", {}).get(choice)
-        reason = f"{detail} — {how}" if detail else how
-        return {"choice": choice, "decided_by": decided_by, "reason": reason}
-
-    if len(candidates) == 1:
-        return decision(candidates[0], "code", "후보가 하나뿐이라 코드가 골랐어요.")
-
-    if ai is not None:
-        try:
-            result = ai.choose(list(candidates), context)
-        except AIError:
-            result = None
-        if isinstance(result, dict) and result.get("choice") in candidates:
-            reason = result.get("reason")
-            if isinstance(reason, str) and reason.strip():
-                return {"choice": result["choice"], "decided_by": "ai", "reason": reason.strip()}
-            return decision(result["choice"], "ai", "AI가 골랐어요.")
-
-    choice = next((c for c in FALLBACK_ORDER if c in candidates), candidates[0])
-    return decision(choice, "fallback", "AI 없이 정해 둔 순서로 골랐어요.")
+# 고른 단계마다 펫이 하기로 한 것(접힌 칸의 마지막 줄)
+THEN = {
+    "predict": "그래서 이번에도 그럴지 물어보기로 했어.",
+    "ask_emotion": "그래서 기분을 물어보기로 했어.",
+    "ask_helps": "그래서 물어보기로 했어.",
+    "follow": "그래서 나도 따라 해 보기로 했어.",
+    "compare": "그래서 좋았던 날과 힘들었던 날을 나란히 놓아 보기로 했어.",
+    "ask_reason": "그래서 왜 그랬는지 물어보기로 했어.",
+    "still": "그래서 오늘은 옆에 가만히 있기로 했어.",
+}
 
 
-def judge(records: list[dict], answers: list[dict], *, trigger: str, ai=None, new_record: dict | None = None,
-          today: str | None = None, time_slot: str | None = None, recent: list[str] | None = None) -> dict:
-    """후보 정하기 → 고르기 → 반응 만들기. 파일은 쓰지 않는다. recent는 최근에 고른 반응들."""
-    from .reaction import build_reaction  # reaction이 이 모듈을 쓰므로 여기서 가져온다.
+def _then(step: str, data: dict) -> str:
+    if step == "check":
+        return "그래서 노트에 적었어." if data.get("resolved") else "그래서 어땠는지 물어보기로 했어."
+    if step == "suggest":
+        return f"그래서 {josa(talk(data['row']['action']), '을', '를')} 먼저 해 보이기로 했어."
+    return THEN[step]
 
+
+def _plan(step: str, data: dict) -> str:
+    """고른 단계로 펫이 하기로 한 것. 펫의 말투로 한두 문장."""
+    if step == "check":
+        resolved = data.get("resolved")
+        if not resolved:
+            return f"{talk(data['trial']['action'])}, 해 보니까 어땠는지 궁금해."
+        row = resolved["row"]
+        action = talk(resolved["trial"]["action"])
+        total = row["good"] + row["bad"]
+        if row["conclusion"] == HELPED:
+            return f"알았다! {josa(action, '은', '는')} 도움이 됐어. {total}번 중 {row['good']}번 나아졌거든."
+        if row["conclusion"]:
+            return f"알았다. {josa(action, '은', '는')} 별로 도움이 안 됐어. {total}번 중 {row['good']}번만 나아졌거든."
+        return f"노트에 적어 둘게. {CONCLUDE_AT - total}번만 더 해 보면 알 것 같아."
+    if step == "suggest":
+        row = data["row"]
+        return f"{josa(talk(row['action']), '은', '는')} 어때? 내가 먼저 해 볼게."
+    if step == "ask_helps":
+        return f"{when(data['emotion'])} 뭘 하면 좀 나아지는지 알고 싶어."
+    return {
+        "predict": "이번에도 그럴지 궁금해.",
+        "ask_emotion": "그때 기분이 어땠는지 알고 싶어.",
+        "follow": "자주 하던 거, 나도 따라 해 볼게.",
+        "compare": "좋았던 날이랑 힘들었던 날, 나란히 놓고 볼래.",
+        "ask_reason": "왜 그랬는지 알고 싶어.",
+        "still": "오늘은 그냥 옆에 있을게.",
+    }[step]
+
+
+def _walk(records: list[dict], answers: list[dict], *, trigger: str, new_record: dict | None,
+          today: str | None, time_slot: str | None, resolved: dict | None) -> tuple:
+    """정해 둔 순서로 모든 단계를 살핀다. (후보, 고를 때까지 살핀 단계, 고른 단계)"""
     if trigger == "save":
         if new_record is None:
             raise ValueError("new_record: 저장한 기록이 필요해요.")
-        candidates = save_candidates(records, answers, new_record)
-        item = {key: new_record.get(key) for key in CONTEXT_KEYS}
+        order = [s for s, _, _ in STEPS]
     elif trigger == "open":
         if today is None or time_slot is None:
             raise ValueError("today, time_slot: 오늘 날짜와 시간대가 필요해요.")
-        candidates = open_candidates(records, answers, today, time_slot)
-        item = None
+        order = list(OPEN_STEPS)
+        new_record = None
     else:
         raise ValueError("trigger: 'save' 또는 'open'이어야 해요.")
 
-    context = {
-        "trigger": trigger,
-        "new_record": item,
-        "details": {c: DETAILS[c] for c in candidates},
-        "facts": candidate_facts(candidates, records, answers, trigger=trigger,
-                                 new_record=new_record, today=today, time_slot=time_slot),
-        "recent_choices": list(recent or []),
+    ctx = {"records": records, "answers": answers, "trigger": trigger, "new_record": new_record,
+           "today": today, "time_slot": time_slot, "resolved": resolved}
+    names = {s: (choice, label) for s, choice, label in STEPS}
+    looked, candidates, chosen = [], [], None
+    for step in order:
+        hit, note, data = _look(step, ctx)
+        choice, label = names[step]
+        if hit and choice not in candidates and step != "still":
+            candidates.append(choice)
+        if chosen is None:
+            looked.append({"step": step, "label": label, "choice": choice, "hit": hit, "note": note})
+            if hit:
+                chosen = (step, choice, note, data)
+    # 가만히 있기는 다른 것이 없을 때만 후보다.
+    return candidates or ["가만히 있기"], looked, chosen
+
+
+def save_candidates(records: list[dict], answers: list[dict], new_record: dict) -> list[str]:
+    """일기를 저장했을 때의 후보(살피는 순서대로). new_record는 이미 records에 들어 있다."""
+    return _walk(records, answers, trigger="save", new_record=new_record,
+                 today=None, time_slot=None, resolved=None)[0]
+
+
+def open_candidates(records: list[dict], answers: list[dict], today: str, time_slot: str) -> list[str]:
+    """앱을 열었을 때의 후보: 확인하기, 예측하기, 따라 하기, 없으면 가만히 있기."""
+    return _walk(records, answers, trigger="open", new_record=None,
+                 today=today, time_slot=time_slot, resolved=None)[0]
+
+
+def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record: dict | None = None,
+          today: str | None = None, time_slot: str | None = None, resolved: dict | None = None) -> dict:
+    """정해 둔 순서로 살피기 → 처음 해당하는 것 고르기 → 반응 만들기. 파일은 쓰지 않는다.
+
+    resolved는 이번 일기로 결과가 들어온 실험이다(서비스가 이미 저장했다).
+    """
+    from .reaction import build_reaction  # reaction이 이 모듈을 쓰므로 여기서 가져온다.
+
+    candidates, looked, chosen = _walk(records, answers, trigger=trigger, new_record=new_record,
+                                       today=today, time_slot=time_slot, resolved=resolved)
+    if trigger == "open":
+        new_record = None
+    step, choice, note, data = chosen
+    plan = _plan(step, data)
+    decision = {
+        "choice": choice, "decided_by": "agent", "reason": f"{note} {_then(step, data)}",
+        "step": step, "insight": note.removeprefix("근데 "), "plan": plan, "then": _then(step, data), "steps": looked,
     }
-    decision = decide(candidates, ai, context)
     reaction = build_reaction(
-        decision["choice"], records, answers, trigger=trigger,
-        new_record=new_record, today=today, time_slot=time_slot,
+        choice, records, answers, trigger=trigger, new_record=new_record, today=today,
+        time_slot=time_slot, ask=ASK_KIND.get(step), data=data,
     )
     return {"candidates": candidates, "decision": decision, "reaction": reaction}

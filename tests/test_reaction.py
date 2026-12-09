@@ -10,7 +10,7 @@ from pet.store import Store
 from tests.helpers import (ACTIONS, ASK, COMPARE, DEMO, EMOTIONS, FOLLOW, IDLE, NOW,
                            PREDICT, TODAY, day, fields, rec)
 
-POSES = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "기본"]
+POSES = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "청소·정리", "기본"]
 EXPRESSIONS = EMOTIONS + ["기본"]
 
 
@@ -23,13 +23,14 @@ def studied(*days, emotion="편안", **extra):
 
 
 class PoseTest(unittest.TestCase):
-    def test_eight_poses_and_seven_expressions(self):
+    def test_eight_poses_basic_pose_and_seven_expressions(self):
+        """요구 15: 행동 8가지의 자세와 기본 자세."""
         self.assertEqual(constants.POSES, POSES)
-        self.assertEqual(len(set(constants.POSES)), 8)
+        self.assertEqual(len(set(constants.POSES)), 9)
         self.assertEqual(constants.EXPRESSIONS, EXPRESSIONS)
 
-    def test_seven_actions_have_their_own_pose(self):
-        for action in ACTIONS[:7]:
+    def test_eight_actions_have_their_own_pose(self):
+        for action in ACTIONS[:8]:
             with self.subTest(action=action):
                 self.assertEqual(pose_of(action), action)
 
@@ -190,33 +191,41 @@ class CompareReactionTest(ReactionCase):
 
 
 class DemonstrateReactionTest(ReactionCase):
-    def demonstrate(self, history):
+    """요구 35: 실험 노트에서 그 감정일 때 해 볼 행동을 먼저 해 보이고 해 볼지 묻는다."""
+
+    def scenes(self, number, action, after="편안", before="불안"):
+        """같은 일기에서 힘든 장면 바로 다음에 행동을 한 장면."""
+        first = rec("과제", None, before, date=day(number))
+        second = rec("과제", action, after, date=day(number))
+        first["entry"] = second["entry"] = first["id"]
+        return [first, second]
+
+    def demonstrate(self, history, answers=()):
         new = rec("과제", "폰 보기", "불안", reason="마감", date=day(20))
-        return self.on_save(DEMO, history + [new], new)
+        reaction = build_reaction(DEMO, history + [new], list(answers), trigger="save", new_record=new)
+        self.assert_shape(reaction, DEMO)
+        return reaction
 
-    def good(self, action, number, emotion="편안"):
-        return rec("과제", action, emotion, date=day(number))
-
-    def test_shows_the_action_that_came_with_a_good_emotion(self):
-        walk = self.good("산책·운동", 1)
-        planned = rec("과제", "산책·운동", "편안", date="2026-12-10", planned=True)
-        reaction = self.demonstrate([walk, planned])
+    def test_shows_the_action_that_helped_after_the_bad_feeling(self):
+        history = self.scenes(1, "산책·운동")
+        reaction = self.demonstrate(history)
         self.assertEqual(reaction["pose"], "산책·운동")
-        self.assertIn(walk["id"], reaction["evidence_ids"])
-        self.assertNotIn(planned["id"], reaction["evidence_ids"])
-        self.assertIsNone(reaction["question"])
+        self.assertEqual(reaction["evidence_ids"], [history[1]["id"]])
+        self.assertEqual(reaction["question"]["kind"], "trial")
+        self.assertEqual(reaction["question"]["options"], ["해 볼게", "다른 걸 할래"])
 
-    def test_more_days_win(self):
-        history = [self.good("산책·운동", 1), self.good("산책·운동", 2), self.good("먹기", 3)]
+    def test_more_good_results_win(self):
+        history = self.scenes(1, "먹기") + self.scenes(2, "산책·운동") + self.scenes(3, "산책·운동")
         self.assertEqual(self.demonstrate(history)["pose"], "산책·운동")
 
-    def test_then_the_more_recent_one(self):
-        history = [self.good("산책·운동", 1), self.good("먹기", 2)]
+    def test_then_fewer_results_to_learn_more(self):
+        history = self.scenes(1, "먹기") + self.scenes(2, "산책·운동") + self.scenes(3, "산책·운동", "피곤") \
+            + self.scenes(4, "산책·운동")
         self.assertEqual(self.demonstrate(history)["pose"], "먹기")
 
-    def test_then_the_action_list_order(self):
-        history = [self.good("산책·운동", 1), self.good("먹기", 1)]
-        self.assertEqual(self.demonstrate(history)["pose"], "먹기")
+    def test_what_the_user_said_helps(self):
+        answers = [{"id": "a1", "kind": "helps", "emotion": "불안", "action": "청소·정리"}]
+        self.assertEqual(self.demonstrate([], answers)["pose"], "청소·정리")
 
 
 class IdleReactionTest(ReactionCase):
@@ -265,6 +274,11 @@ class EvidenceDiaryTest(unittest.TestCase):
 
     def test_compare_and_demonstrate(self):
         self.save(1, "산책한 날", action="산책·운동")
+        # 불안한 장면 바로 다음에 산책하고 편안해진 일기(실험 노트의 결과 하나)
+        self.store.add_records([
+            {**fields("과제", None, "불안", date=day(1)), "diary": "불안하다 걸었다"},
+            {**fields("과제", "산책·운동", "편안", date=day(1)), "diary": "불안하다 걸었다"},
+        ])
         demonstrated = self.save(2, "힘든 날", action=None, emotion="불안", reason="마감")
         self.assertEqual(demonstrated["decision"]["choice"], DEMO)
         self.assert_evidence_diaries(demonstrated)

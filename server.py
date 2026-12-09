@@ -101,7 +101,21 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
             body.get("record_id"), body.get("field"), body.get("text"), datetime.now(),
         )
 
+    def post_helps(body):
+        return {"answer": service.answer_helps(body.get("emotion"), body.get("action"), datetime.now())}
+
+    def post_trial(body):
+        return {"answer": service.answer_trial(
+            body.get("emotion"), body.get("action"), body.get("answer"), datetime.now(),
+        )}
+
+    def post_result(body):
+        return service.answer_result(body.get("trial_id"), body.get("answer"), datetime.now())
+
     routes = {
+        "/api/answers/helps": post_helps,
+        "/api/answers/trial": post_trial,
+        "/api/answers/result": post_result,
         "/api/diaries": post_diary,
         "/api/records/delete": post_delete,
         "/api/answers/clarify-text": post_clarify_text,
@@ -162,6 +176,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
                 self._run(lambda: {"patterns": service.known_patterns()})
             elif path == "/api/history":
                 self._run(lambda: {"records": service.history()})
+            elif path == "/api/notebook":
+                self._run(service.experiment_notebook)
             else:
                 found = static_file(web_dir, path)
                 if found is None:

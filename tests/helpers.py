@@ -10,7 +10,7 @@ SITUATIONS = ["발표·시험", "과제", "일·알바", "인간관계", "휴식
 GOOD_EMOTIONS = ["기쁨", "편안"]
 BAD_EMOTIONS = ["불안", "우울", "짜증", "피곤"]
 EMOTIONS = GOOD_EMOTIONS + BAD_EMOTIONS
-ACTIONS = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "기타"]
+ACTIONS = ["폰 보기", "눕기·자기", "먹기", "공부", "산책·운동", "사람 만나기", "쇼핑", "청소·정리", "기타"]
 TIME_SLOTS = ["아침", "낮", "저녁", "밤"]
 
 ASK = "되묻기"
@@ -19,7 +19,8 @@ DEMO = "먼저 해 보이기"
 FOLLOW = "따라 하기"
 COMPARE = "비교하기"
 IDLE = "가만히 있기"
-CHOICES = [FOLLOW, PREDICT, ASK, COMPARE, DEMO, IDLE]
+CHECK = "확인하기"
+CHOICES = [CHECK, FOLLOW, PREDICT, ASK, COMPARE, DEMO, IDLE]
 
 NOW = datetime(2026, 12, 3, 14, 0)  # 낮
 TODAY = "2026-12-03"

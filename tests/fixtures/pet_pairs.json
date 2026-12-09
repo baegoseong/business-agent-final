@@ -10,6 +10,13 @@
         {"date": "2026-11-13", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "준비가 덜 돼서", "planned": false, "diary": "발표가 불안해 폰만 봤다."},
         {"date": "2026-11-16", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "질문이 걱정돼서", "planned": false, "diary": "시험 걱정에 폰을 놓지 못했다."},
         {"date": "2026-11-19", "situation": "발표·시험", "emotion": "불안", "action": "폰 보기", "time_slot": "밤", "reason": "점수가 걱정돼서", "planned": false, "diary": "점수가 걱정돼 영상만 넘겼다."}
+      ],
+      "answers": [
+        {"kind": "helps", "emotion": "우울", "action": "산책·운동", "after_seq": 0},
+        {"kind": "trial", "emotion": "우울", "action": "산책·운동", "answer": "해 볼게", "after_seq": 0},
+        {"kind": "result", "trial_id": "a2", "outcome": "good", "record_id": null, "after_seq": 0},
+        {"kind": "helps", "emotion": "불안", "action": null, "after_seq": 0},
+        {"kind": "helps", "emotion": "짜증", "action": null, "after_seq": 0}
       ]
     },
     {
@@ -24,6 +31,11 @@
         {"date": "2026-11-20", "situation": "발표·시험", "emotion": "편안", "action": "공부", "time_slot": "낮", "reason": null, "planned": false, "diary": "시험 공부를 하니 마음이 놓였다."},
         {"date": "2026-11-23", "situation": "발표·시험", "emotion": "편안", "action": "공부", "time_slot": "낮", "reason": null, "planned": false, "diary": "발표 연습을 하고 안심했다."},
         {"date": "2026-11-26", "situation": "발표·시험", "emotion": "편안", "action": "공부", "time_slot": "낮", "reason": null, "planned": false, "diary": "요점을 정리하니 차분해졌다."}
+      ],
+      "answers": [
+        {"kind": "helps", "emotion": "우울", "action": null, "after_seq": 0},
+        {"kind": "helps", "emotion": "짜증", "action": "사람 만나기", "after_seq": 0},
+        {"kind": "helps", "emotion": "불안", "action": "산책·운동", "after_seq": 0}
       ]
     }
   ],
@@ -66,7 +78,7 @@
     {
       "diary": "친구 때문에 짜증 나서 과자를 먹었다.",
       "fields": {"date": "2026-12-02", "situation": "인간관계", "emotion": "짜증", "action": "먹기", "time_slot": "저녁", "reason": null, "planned": false},
-      "expected": {"펫 A": "되묻기", "펫 B": "되묻기"}
+      "expected": {"펫 A": "되묻기", "펫 B": "먼저 해 보이기"}
     },
     {
       "diary": "약속이 갑자기 깨져 짜증 나서 폰을 봤다.",

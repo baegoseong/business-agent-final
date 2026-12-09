@@ -37,6 +37,8 @@ def run_pets(spec: dict, ai, min_match: int = 8) -> dict:
             store = Store(None)
             for record in pet["records"]:
                 store.add_record(record)
+            for answer in pet.get("answers", []):  # 펫마다 다른 실험 노트
+                store.add_answer(answer)
             outcome = PetService(store, ai).save_record(entry["fields"], entry["diary"], EVAL_NOW)
             matched += outcome["decision"]["choice"] == entry["expected"][pet["name"]]
         results[pet["name"]] = {

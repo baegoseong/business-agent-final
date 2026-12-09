@@ -5,7 +5,19 @@ from __future__ import annotations
 import threading
 from datetime import datetime
 
-from .constants import CLARIFY_FIELDS, EMOTIONS, PREDICTION_ANSWERS
+from .constants import BAD_EMOTIONS, CLARIFY_FIELDS, EMOTIONS, GOOD_EMOTIONS, PREDICTION_ANSWERS
+from .experiment import (
+    CONCLUDE_AT,
+    RESULT_ANSWERS,
+    RESULT_BAD,
+    RESULT_GOOD,
+    TRIABLE,
+    TRIAL_ANSWERS,
+    notebook,
+    notebook_view,
+    pending_trial,
+    resolve_with_records,
+)
 from .extraction import extract_fields, main_index
 from .judgement import judge, prediction_target
 from .patterns import find_patterns
@@ -46,10 +58,11 @@ class PetService:
         ]  # 모든 장면을 만든 뒤에야 저장한다.
         with self._lock:
             records = self.store.add_records(built)
+            resolved = self._resolve(records, now)
             basis = self._basis(records)
             outcome = judge(
                 self._history(records, basis), self.store.answers,
-                trigger="save", ai=self.ai, new_record=basis, recent=self._recent_choices(),
+                trigger="save", new_record=basis, resolved=resolved,
             )
             return {
                 "saved": True,
@@ -89,24 +102,85 @@ class PetService:
         built = build_record(fields, diary)  # 잘못된 값이면 아무것도 저장하지 않는다.
         with self._lock:
             record = self.store.add_record(built)
+            resolved = self._resolve([record], now)
             outcome = judge(
                 self.store.records, self.store.answers,
-                trigger="save", ai=self.ai, new_record=record, recent=self._recent_choices(),
+                trigger="save", new_record=record, resolved=resolved,
             )
             return {"record": record, **self._finish("save", record["id"], outcome, now)}
 
     def open_app(self, now: datetime) -> dict:
         with self._lock:
             outcome = judge(
-                self.store.records, self.store.answers, trigger="open", ai=self.ai,
+                self.store.records, self.store.answers, trigger="open",
                 today=now.date().isoformat(), time_slot=time_slot_of(now.hour),
-                recent=self._recent_choices(),
             )
             return self._finish("open", None, outcome, now)
 
-    def _recent_choices(self) -> list[str]:
-        """최근에 고른 반응 3개(오래된 것부터)."""
-        return [d["choice"] for d in self.store.decisions[-3:]]
+    def _resolve(self, new_records: list[dict], now: datetime) -> dict | None:
+        """기다리는 실험의 행동을 이번에 한 장면이 있으면 그 감정으로 결과를 적는다."""
+        trial = pending_trial(self.store.answers)
+        record = resolve_with_records(trial, new_records)
+        if record is None:
+            return None
+        outcome = "good" if record["emotion"] in GOOD_EMOTIONS else "bad"
+        return self._add_result(trial, outcome, record["id"], now)
+
+    def _add_result(self, trial: dict, outcome: str, record_id: str | None, now: datetime) -> dict:
+        self.store.add_answer({
+            "kind": "result", "trial_id": trial["id"], "outcome": outcome, "record_id": record_id,
+            "after_seq": self.store.last_seq, "at": _stamp(now),
+        })
+        answers = self.store.answers
+        row = next((r for r in notebook(self.store.records, answers)[trial["emotion"]]
+                    if r["action"] == trial["action"]), None)
+        record = next((r for r in self.store.records if r["id"] == record_id), None)
+        return {"trial": trial, "outcome": outcome, "record": record, "row": row}
+
+    @staticmethod
+    def _check_choice(name: str, value, allowed: list) -> None:
+        if value not in allowed:
+            raise ValueError(f"{name}: {', '.join(str(a) for a in allowed)} 중 하나여야 해요.")
+
+    def answer_helps(self, emotion: str, action: str | None, now: datetime) -> dict:
+        """'E일 때 뭘 하면 나아져?'에 답한다. action이 None이면 '잘 모르겠어'."""
+        self._check_choice("emotion(감정)", emotion, BAD_EMOTIONS)
+        if action is not None:
+            self._check_choice("action(행동)", action, TRIABLE)
+        with self._lock:
+            return self.store.add_answer({"kind": "helps", "emotion": emotion, "action": action,
+                                          "after_seq": self.store.last_seq, "at": _stamp(now)})
+
+    def answer_trial(self, emotion: str, action: str, answer: str, now: datetime) -> dict:
+        """펫이 해 보자고 한 행동에 [해 볼게] 또는 [다른 걸 할래]로 답한다."""
+        self._check_choice("emotion(감정)", emotion, BAD_EMOTIONS)
+        self._check_choice("action(행동)", action, TRIABLE)
+        self._check_choice("answer(답)", answer, TRIAL_ANSWERS)
+        with self._lock:
+            if answer == TRIAL_ANSWERS[0] and pending_trial(self.store.answers):
+                raise ValueError("answer(답): 이미 결과를 기다리는 실험이 있어요.")
+            return self.store.add_answer({"kind": "trial", "emotion": emotion, "action": action,
+                                          "answer": answer, "after_seq": self.store.last_seq,
+                                          "at": _stamp(now)})
+
+    def answer_result(self, trial_id: str, answer: str, now: datetime) -> dict:
+        """기다리는 실험에 [나아졌어] [그대로였어] [못 했어]로 답한다."""
+        self._check_choice("answer(답)", answer, RESULT_ANSWERS)
+        with self._lock:
+            trial = pending_trial(self.store.answers)
+            if trial is None or trial["id"] != trial_id:
+                raise ValueError("trial_id: 결과를 기다리는 실험이 아니에요.")
+            outcome = {RESULT_GOOD: "good", RESULT_BAD: "bad"}.get(answer, "none")
+            resolved = self._add_result(trial, outcome, None, now)
+            row = resolved["row"]
+            return {"outcome": outcome, "conclusion": row["conclusion"] if row else None,
+                    "good": row["good"] if row else 0, "bad": row["bad"] if row else 0,
+                    "left": max(CONCLUDE_AT - row["good"] - row["bad"], 0) if row else CONCLUDE_AT,
+                    "emotion": trial["emotion"], "action": trial["action"]}
+
+    def experiment_notebook(self) -> dict:
+        """기록 화면의 실험 노트."""
+        return notebook_view(self.store.records, self.store.answers)
 
     def _finish(self, trigger: str, record_id: str | None, outcome: dict, now: datetime) -> dict:
         """선택 이유를 저장하고 근거 일기를 붙인다."""

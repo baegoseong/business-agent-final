@@ -226,17 +226,49 @@ nav { display: flex; gap: 18px; }
 .reply { margin-top: 14px; }
 .reply .sub { margin: 8px 0 0; }
 
-/* 펫의 생각: 에이전트가 무엇을 보고 골랐는지 */
-.thinking { margin-top: 14px; padding: 12px 16px 14px; background: var(--talk); border: 3px solid var(--talk-edge); border-radius: 20px; }
-.thinking h3 { margin: 0 0 8px; font: 1.1rem var(--title); }
-.thinking dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; align-items: baseline; }
-.thinking dt { color: var(--soft); font-size: 0.88rem; }
-.thinking dd { margin: 0; font-size: 0.95rem; }
-.think-chip { display: inline-block; margin: 0 6px 4px 0; padding: 0 10px; background: var(--paper); border: 2px solid var(--talk-edge); border-radius: 999px; }
-.think-chip.chosen { background: var(--cocoa); border-color: var(--cocoa); color: #fff; }
+/* 지금 나 → 무엇을 했을 때 나아졌나 → 이번엔 무엇을 해 볼까 */
+.flow { list-style: none; counter-reset: step; margin: 14px 0 0; padding: 0; }
+.flow > li { counter-increment: step; position: relative; padding: 0 0 14px 44px; }
+.flow > li::before {
+  content: counter(step);
+  position: absolute; left: 0; top: 0;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--cocoa); color: #fff; font: 1rem var(--title);
+}
+.flow > li:not(:last-child)::after {
+  content: ""; position: absolute; left: 14px; top: 34px; bottom: 4px;
+  border-left: 2px dashed var(--edge-deep);
+}
+.flow h3 { margin: 2px 0 4px; font: 1.1rem var(--title); }
+.flow p { margin: 0; }
+.flow-quote { display: block; font: 1.25rem var(--hand); }
+.flow-facts { display: block; color: var(--soft); font-size: 0.9rem; }
+#flow-insight { font-size: 1.02rem; }
+#flow-plan { padding: 10px 14px; background: var(--talk); border: 3px solid var(--talk-edge); border-radius: var(--hand-box); font-size: 1.02rem; }
+.flow .question { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 펫의 속마음: 접어 둔다 */
+.thinking { margin-top: 4px; padding: 8px 14px; border: 2px dashed var(--edge-deep); border-radius: 16px; }
+.thinking summary { cursor: pointer; color: var(--soft); font-size: 0.92rem; }
+.think-steps { list-style: none; margin: 8px 0 2px; padding: 0; font: 1.15rem var(--hand); }
+.think-steps li { margin-bottom: 2px; }
+.think-steps li.then { color: var(--teal); font-weight: 700; }
+.think-steps li.then::before { content: "→ "; }
+
+/* 기록 화면: 펫의 실험 노트 */
+.notebook .pending { display: inline-block; padding: 4px 12px; background: var(--talk); border: 2px solid var(--talk-edge); border-radius: 999px; }
+.notebook-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.note { padding: 10px 14px; background: var(--paper); border: 3px solid var(--edge); border-radius: var(--hand-box); }
+.note h3 { margin: 0 0 6px; font: 1.1rem var(--title); }
+.note ul { list-style: none; margin: 0; padding: 0; font-size: 0.92rem; }
+.note li { padding: 2px 8px; margin-bottom: 4px; border-left: 4px solid var(--edge-deep); }
+.note li.known.good { border-color: var(--teal); font-weight: 600; }
+.note li.known.bad { border-color: var(--rule); }
+.note li.unknown { color: var(--soft); }
+
 @media (max-width: 600px) {
-  .thinking dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .thinking dd { margin-bottom: 8px; }
+  .notebook-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .question { display: flex; flex-wrap: wrap; gap: 14px 12px; }
 .question:empty { display: none; }

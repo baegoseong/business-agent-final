@@ -104,18 +104,25 @@
           <div id="pet" class="drawing"></div>
         </div>
         <div id="reply" class="reply" hidden>
-          <div id="question" class="question"></div>
-          <div class="thinking">
-            <h3>펫의 생각</h3>
-            <dl>
-              <dt>본 것</dt>
-              <dd id="think-saw"></dd>
-              <dt>고를 수 있던 반응</dt>
-              <dd id="think-options"></dd>
-              <dt id="think-who"></dt>
-              <dd id="think-why"></dd>
-            </dl>
-          </div>
+          <ol id="flow" class="flow">
+            <li id="flow-now-step">
+              <h3>지금 나는</h3>
+              <p id="flow-now"></p>
+            </li>
+            <li>
+              <h3>펫이 알아챈 것</h3>
+              <p id="flow-insight"></p>
+            </li>
+            <li>
+              <h3>펫이 정한 것</h3>
+              <p id="flow-plan"></p>
+              <div id="question" class="question"></div>
+            </li>
+          </ol>
+          <details class="thinking">
+            <summary>펫의 속마음</summary>
+            <ul id="think-steps" class="think-steps"></ul>
+          </details>
         </div>
         <div id="words" class="manuscript"></div>
         <p id="what" class="what"></p>
@@ -138,6 +145,7 @@
     </section>
 
     <section id="view-me" hidden>
+      <div id="notebook" class="notebook"></div>
       <div id="patterns"></div>
     </section>
   </main>

@@ -23,14 +23,6 @@ const FEELING_LINES = {
   "짜증": "짜증 났구나!",
   "피곤": "피곤했구나…",
 };
-const CHOICE_WHY = {
-  "따라 하기": "여러 날 반복해 온 행동이라 따라 해요.",
-  "예측하기": "전에 반복한 행동이 있어서 미리 물어봐요.",
-  "되묻기": "빠진 게 있어서 하나만 물어봐요.",
-  "비교하기": "같은 상황에서 좋았던 때와 힘들었던 때를 나란히 놓았어요.",
-  "먼저 해 보이기": "같은 상황에서 기분이 좋았던 행동을 먼저 해 봐요.",
-  "가만히 있기": "지금은 덧붙이지 않고 곁에 있어요.",
-};
 // 그림일기 제목 자리의 큰 문장에 쓰는 말: "어떤 때, 펫은 이렇게"
 const MOOD_WHEN = {
   "기쁨": "기쁠 때",
@@ -52,6 +44,9 @@ const ACTION_WORDS = {
   "청소·정리": { follow: "치우고 정리해요", show: "치워 보여요", ask: "청소할지" },
   "기타": { follow: "따라 해요", show: "해 보여요", ask: "늘 하던 걸 할지" },
 };
+// 펫이 말할 때 쓰는 이름(단추에는 목록 이름을 그대로 쓴다).
+const TALK = { "눕기·자기": "눕기", "산책·운동": "산책", "청소·정리": "청소", "기타": "그거" };
+const talk = (action) => TALK[action] || action;
 const OFF_MESSAGE = "AI 설정이 없어 일기를 저장할 수 없어요. .env에 OPENROUTER_API_KEY와 OPENROUTER_MODEL(무료 :free 모델만)을 적고 서버를 다시 켜 주세요.";
 
 const state = {
@@ -68,6 +63,7 @@ const state = {
   view: null,    // 거울에 비친 장면 번호. null이면 펫의 반응
   playing: false,
   said: null,    // 질문에 답한 뒤 말풍선
+  planNote: null, // 질문에 답한 뒤 펫이 새로 정한 것
 };
 
 function el(tag, text, className) {
@@ -281,6 +277,7 @@ function setRoom(scenes, result, fresh) {
   state.fresh = fresh;
   state.view = null;
   state.said = null;
+  state.planNote = null;
   renderRoomView();
   renderQuestion(result ? result.reaction.question : null);
   renderEvidence();
@@ -427,6 +424,7 @@ const aheadOf = (situation) => (situation === "기타"
 function whenLine(reaction, basis) {
   const { choice, question } = reaction;
   if (choice === "예측하기" && question) return aheadOf(question.situation);
+  if (choice === "확인하기") return question ? "해 보기로 한 게 있으면" : "해 본 결과가 들어오면";
   // 앱을 열었을 때의 따라 하기는 기분이 아니라 지금 시간대의 반복을 따라 한다.
   if (choice === "따라 하기" && !state.result.record) {
     const past = state.records.find((r) => r.id === reaction.evidence_ids[0]);
@@ -449,8 +447,10 @@ function reactionLine(reaction) {
   if (choice === "예측하기") {
     return `${subject} ${(ACTION_WORDS[question.action] || words).ask} 물어봐요`;
   }
+  if (choice === "확인하기") return question ? `${subject} 해 보니 어땠는지 물어봐요` : `${subject} 결과를 노트에 적어요`;
   if (choice === "되묻기") {
-    return `${subject} ${question.kind === "emotion" ? "기분을" : "왜 그랬는지"} 물어봐요`;
+    const what = { emotion: "기분을", helps: "무엇이 도움이 되는지", reason: "왜 그랬는지" }[question.kind];
+    return `${subject} ${what} 물어봐요`;
   }
   if (choice === "비교하기") return `${subject} 지난날을 나란히 놓아요`;
   return `${subject} 곁에 가만히 있어요`;
@@ -481,36 +481,44 @@ function renderRoomView() {
   renderHeadline();
   // 질문의 답 칸은 펫의 말풍선이 그 질문일 때만 둔다.
   $("#reply").hidden = !result || playing || view !== null;
-  if (result) renderThinking(result);
+  if (result) {
+    renderFlow(basis || scenes[mainIndex(scenes)], result.decision);
+    renderThinking(result.decision);
+  }
   $("#evidence").hidden = playing;
 }
 
-// 펫의 생각: 무엇을 보고, 무엇 중에서, 누가 왜 골랐는지.
-function renderThinking(result) {
-  const { record, candidates, decision, reaction } = result;
-  const saw = record
-    ? [record.situation, record.emotion || "기분 없음", record.action || "한 일 없음", record.planned ? "앞둔 일" : null]
-    : ["앱을 연 시간대"];
-  if (reaction.evidence_ids.length) saw.push(`지난 기록 ${reaction.evidence_ids.length}건`);
-  $("#think-saw").textContent = saw.filter(Boolean).join(", ");
+const short = (text, max = 60) => {
+  const chars = [...text.replace(/\s+/g, " ").trim()];
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
+};
+const situationWhen = (situation) => (situation === "기타" ? "그 밖의 때" : `${situation} 때`);
 
-  const options = $("#think-options");
-  options.replaceChildren();
-  candidates.forEach((choice) => {
-    const chosen = choice === decision.choice;
-    const chip = el("span", choice, chosen ? "think-chip chosen" : "think-chip");
-    if (chosen) chip.append(el("span", " (고름)", "sr-only"));
-    options.append(chip);
+// ① 지금 나 → ② 펫이 알아챈 것 → ③ 펫이 정한 것. ②와 ③은 에이전트가 정한 그대로 보여 준다.
+function renderFlow(basis, decision) {
+  const now = $("#flow-now");
+  now.replaceChildren();
+  $("#flow-now-step").hidden = !basis;
+  if (basis) {
+    if (basis.quote) now.append(el("span", `"${short(basis.quote)}"`, "flow-quote"));
+    now.append(el("span", [
+      basis.planned ? `${basis.situation}을 앞두고` : situationWhen(basis.situation),
+      basis.emotion ? `기분 ${basis.emotion}` : "기분은 아직 몰라요",
+      basis.planned ? null : `한 일 ${basis.action || "없음"}`,
+    ].filter(Boolean).join(", "), "flow-facts"));
+  }
+  $("#flow-insight").textContent = decision.insight;
+  $("#flow-plan").textContent = state.planNote || decision.plan;
+}
+
+// 접어 둔 칸: 펫의 속마음. 이번 일기와 상관있는 생각만 차례로, 마지막에 그래서 정한 것.
+function renderThinking(decision) {
+  const list = $("#think-steps");
+  list.replaceChildren();
+  (decision.steps || []).filter((step) => step.note).forEach((step) => {
+    list.append(el("li", step.note));
   });
-
-  const why = CHOICE_WHY[decision.choice] || "";
-  const [who, text] = {
-    ai: ["AI가 고른 이유", decision.reason],
-    code: ["규칙이 골랐어요", `고를 수 있는 반응이 하나였어요. ${why}`],
-    fallback: ["정해 둔 순서로 골랐어요", `AI가 답하지 않았어요. ${why}`],
-  }[decision.decided_by] || ["고른 이유", why];
-  $("#think-who").textContent = who;
-  $("#think-why").textContent = text;
+  list.append(el("li", decision.then, "then"));
 }
 
 // 장면을 차례로 거울에 비춘다. 그 사이에 방이 바뀌면 멈춘다.
@@ -573,6 +581,86 @@ function renderQuestion(question) {
       option.className = "btn option";
       box.append(option);
     }
+    return;
+  }
+
+  // 단추로 답하는 질문: 누르면 서버에 보내고 펫이 짧게 답한다.
+  const choices = (options, send) => {
+    box.replaceChildren();
+    options.forEach(([label, value]) => {
+      const option = button(label, async () => {
+        showError(null);
+        const controls = box.querySelectorAll("button");
+        controls.forEach((c) => { c.disabled = true; });
+        try {
+          await send(value);
+        } catch (error) {
+          controls.forEach((c) => { c.disabled = false; });
+          showError(error);
+        }
+      });
+      option.className = "btn option";
+      box.append(option);
+    });
+  };
+  // 답한 뒤 펫이 새로 정한 것. 다시 그려도 남도록 state에 둔다.
+  const plan = (text) => { state.planNote = text; };
+
+  const askTrial = (emotion, action) => choices([["해 볼게", "해 볼게"], ["다른 걸 할래", "다른 걸 할래"]], async (answer) => {
+    await api("/api/answers/trial", { emotion, action, answer });
+    box.replaceChildren();
+    if (answer === "해 볼게") {
+      plan(`좋아, ${talk(action)} 해 보기로 했지! 다음에 어땠는지 꼭 물어볼게.`);
+      say("좋아! 해 보고 알려 줘.");
+    } else {
+      plan(`알겠어, ${josa(talk(action), "은", "는")} 이번엔 빼 둘게.`);
+      say("알겠어. 다른 걸 찾아볼게.");
+    }
+  });
+
+  if (question.kind === "trial") {
+    askTrial(question.emotion, question.action);
+    return;
+  }
+
+  if (question.kind === "helps") {
+    const options = question.options.map((action) => [action, action]);
+    options.push(["잘 모르겠어", null]);
+    choices(options, async (action) => {
+      await api("/api/answers/helps", { emotion: question.emotion, action });
+      if (action === null) {
+        box.replaceChildren();
+        plan("괜찮아. 일기가 쌓이면 뭘 했을 때 나아졌는지 내가 찾아볼게.");
+        say("괜찮아. 같이 알아보자.");
+        return;
+      }
+      plan(`${josa(talk(action), "이", "가")} 도움이 될 것 같구나. 기억해 둘게.`);
+      say(`${talk(action)}, 지금 해 볼래?`);
+      askTrial(question.emotion, action);
+    });
+    return;
+  }
+
+  if (question.kind === "result") {
+    choices([["나아졌어", "나아졌어"], ["그대로였어", "그대로였어"], ["못 했어", "못 했어"]], async (answer) => {
+      const result = await api("/api/answers/result", { trial_id: question.trial_id, answer });
+      box.replaceChildren();
+      if (result.outcome === "none") {
+        plan("괜찮아, 다음에 또 해 보자.");
+        say("괜찮아. 다음에 해 보자.");
+        return;
+      }
+      const name = josa(talk(result.action), "은", "는");
+      const total = result.good + result.bad;
+      if (result.conclusion === "도움이 됐다") {
+        plan(`알았다! ${name} 도움이 됐어. ${total}번 중 ${result.good}번 나아졌거든.`);
+      } else if (result.conclusion) {
+        plan(`알았다. ${name} 별로 도움이 안 됐어. ${total}번 중 ${result.good}번만 나아졌거든.`);
+      } else {
+        plan(`노트에 적어 둘게. ${result.left}번만 더 해 보면 알 것 같아.`);
+      }
+      say(result.outcome === "good" ? "나아졌구나! 적어 둘게." : "그대로였구나. 적어 둘게.");
+    });
     return;
   }
 
@@ -700,15 +788,48 @@ function renderPreview() {
 
 /* ---------- 기록 ---------- */
 
+const FEEL_WHEN = { "불안": "불안할 때", "우울": "우울할 때", "짜증": "짜증 날 때", "피곤": "피곤할 때" };
+
+// 펫의 실험 노트: 기분마다 알아낸 것, 알아보는 중인 것, 아직 모르는 것.
+function renderNotebook(book) {
+  const box = $("#notebook");
+  box.replaceChildren(el("h2", "펫의 실험 노트"),
+    el("p", "펫은 힘든 기분일 때 무엇을 하면 나아지는지 알아보고 있어요. 결과가 3번 모이면 결론을 내요.", "sub"));
+  if (book.pending) {
+    box.append(el("p", `결과를 기다리는 실험: ${FEEL_WHEN[book.pending.emotion]} ${book.pending.action}`, "pending"));
+  }
+  const grid = el("div", null, "notebook-grid");
+  book.emotions.forEach((entry) => {
+    const card = el("article", null, "note");
+    card.append(el("h3", FEEL_WHEN[entry.emotion]));
+    const list = document.createElement("ul");
+    entry.known.forEach((row) => {
+      list.append(el("li", `${row.action}: ${row.conclusion} (${row.text})`, row.conclusion === "도움이 됐다" ? "known good" : "known bad"));
+    });
+    entry.learning.forEach((row) => {
+      const said = row.said && !(row.good + row.bad) ? "말해 준 것, " : "";
+      list.append(el("li", `${row.action}: 알아보는 중 (${said}${row.text})`, "learning"));
+    });
+    if (!list.children.length) {
+      list.append(el("li", entry.asked ? "아직 모름. 물어봤지만 해 본 결과가 없어요." : "아직 모름. 이 기분일 때 물어볼게요.", "unknown"));
+    }
+    card.append(list);
+    grid.append(card);
+  });
+  box.append(grid);
+}
+
 async function loadPatterns() {
   const box = $("#patterns");
   try {
-    const [{ patterns }] = await Promise.all([api("/api/patterns"), loadRecords()]);
+    const [{ patterns }, , book] = await Promise.all([api("/api/patterns"), loadRecords(), api("/api/notebook")]);
+    renderNotebook(book);
     box.replaceChildren();
     if (!patterns.length) {
-      box.append(el("p", "아직 알게 된 반복이 없어요. 같은 상황에서 같은 행동을 서로 다른 날 3번 적으면 여기에 보여요.", "sub"));
+      box.append(el("h2", "반복한 모습"), el("p", "아직 알게 된 반복이 없어요. 같은 상황에서 같은 행동을 서로 다른 날 3번 적으면 여기에 보여요.", "sub"));
       return;
     }
+    box.append(el("h2", "반복한 모습"));
     patterns.forEach((pattern) => {
       const when = pattern.situation === "기타" ? "그 밖의 때" : `${pattern.situation} 때`;
       const items = pastItems(pattern.evidence, pattern.action);

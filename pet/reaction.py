@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-from .judgement import open_prediction_target, prediction_target
-from .patterns import (
-    best_good_action,
-    find_patterns,
-    latest_good_and_bad,
-    pattern_of,
-    top_emotion,
-)
+from .experiment import RESULT_ANSWERS, TRIAL_ANSWERS, TRIABLE, pending_trial, suggestion
+from .judgement import josa, open_prediction_target, prediction_target, talk, when as feeling_when
+from .patterns import find_patterns, latest_good_and_bad, pattern_of
 from .records import pose_of
 
 FOLLOW_SPEECH = {
@@ -49,6 +44,7 @@ DEMO_SPEECH = {
 }
 
 CLARIFY_TEXT = {"emotion": "그때 기분은 어땠어?", "reason": "왜 그런 기분이었어?"}
+FELT = {"good": "해 보니 나아졌구나!", "bad": "해 봐도 그대로였구나…"}
 COMPARE_SPEECH = "좋았던 날도, 힘든 날도 있었어."
 STILL_SPEECH = "여기 같이 있을게."
 OPEN_SPEECH = "어서 와. 여기 있을게."
@@ -65,7 +61,8 @@ def _reaction(choice, pose, expression, speech, question=None, evidence_ids=()):
     }
 
 
-def _question(kind, text, record_id=None, situation=None, action=None, planned_record_id=None):
+def _question(kind, text, record_id=None, situation=None, action=None, planned_record_id=None,
+              emotion=None, trial_id=None, options=None):
     return {
         "kind": kind,
         "text": text,
@@ -73,6 +70,9 @@ def _question(kind, text, record_id=None, situation=None, action=None, planned_r
         "situation": situation,
         "action": action,
         "planned_record_id": planned_record_id,
+        "emotion": emotion,
+        "trial_id": trial_id,
+        "options": list(options or []),
     }
 
 
@@ -84,8 +84,27 @@ def _need(value, choice):
 
 def build_reaction(choice: str, records: list[dict], answers: list[dict], *, trigger: str,
                    new_record: dict | None = None, today: str | None = None,
-                   time_slot: str | None = None) -> dict:
+                   time_slot: str | None = None, ask: str | None = None, data: dict | None = None) -> dict:
+    """ask는 되묻기의 종류(emotion, helps, reason), data는 판단 단계가 찾은 값."""
     new_emotion = new_record.get("emotion") if new_record else None
+    data = data or {}
+
+    if choice == "확인하기":
+        resolved = data.get("resolved")
+        if resolved:
+            trial = resolved["trial"]
+            record = resolved.get("record")
+            emotion = record["emotion"] if record else ("기쁨" if resolved["outcome"] == "good" else "피곤")
+            return _reaction(choice, pose_of(trial["action"]), emotion, FELT[resolved["outcome"]],
+                             evidence_ids=[record["id"]] if record else [])
+        trial = _need(data.get("trial") or pending_trial(answers), choice)
+        text = f"{josa(talk(trial['action']), '은', '는')} 해 봤어? 어땠어?"
+        if len(text) > 30:
+            text = "해 보기로 한 거, 어땠어?"
+        return _reaction(choice, pose_of(trial["action"]), "기본", text, question=_question(
+            "result", text, action=trial["action"], emotion=trial["emotion"], trial_id=trial["id"],
+            options=RESULT_ANSWERS,
+        ))
 
     if choice == "따라 하기":
         if trigger == "save":
@@ -119,7 +138,12 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
 
     if choice == "되묻기":
         record = _need(new_record, choice)
-        field = "emotion" if new_emotion is None else "reason"
+        field = ask or ("emotion" if new_emotion is None else "reason")
+        if field == "helps":
+            text = f"{feeling_when(new_emotion)} 뭘 하면 좀 나아져?"
+            return _reaction(choice, "기본", new_emotion, text, question=_question(
+                "helps", text, record_id=record["id"], emotion=new_emotion, options=TRIABLE,
+            ))
         text = CLARIFY_TEXT[field]
         return _reaction(
             choice, "기본", new_emotion, text,
@@ -136,11 +160,12 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
 
     if choice == "먼저 해 보이기":
         record = _need(new_record, choice)
-        group = _need(best_good_action(records, record["situation"], exclude_id=record["id"]), choice)
-        return _reaction(
-            choice, pose_of(group["action"]), top_emotion(group["records"]),
-            DEMO_SPEECH[group["action"]], evidence_ids=[r["id"] for r in group["records"]],
-        )
+        row = _need(data.get("row") or suggestion(records, answers, new_emotion), choice)
+        speech = DEMO_SPEECH[row["action"]]
+        question = _question("trial", f"{josa(talk(row['action']), '은', '는')} 어때?", record_id=record["id"],
+                             action=row["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
+        return _reaction(choice, pose_of(row["action"]), "편안", speech, question=question,
+                         evidence_ids=row["record_ids"])
 
     if choice == "가만히 있기":
         speech = OPEN_SPEECH if trigger == "open" else STILL_SPEECH

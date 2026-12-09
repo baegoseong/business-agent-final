@@ -17,7 +17,7 @@ from tests.test_store import ANSWER, DECISION, RECORD, temp_path
 FROM_AI = {"situation": "과제", "emotion": "불안", "action": "공부",
            "time_slot": "밤", "reason": "마감이 겹쳐서", "planned": False}
 DIARY = "도서관에서 밤까지 과제를 했다.\n마감이 겹쳐서 불안했다 😥"
-SAVED_KEYS = {"saved", "record", "candidates", "decision", "reaction", "evidence"}
+SAVED_KEYS = {"saved", "record", "records", "candidates", "decision", "reaction", "evidence"}
 NOT_A_DICT = ("과제", ["과제"], None, 3)
 NO_ITEM_KEY = ({}, {"error": "no credit"}, {"mood": "좋음", "상황": "과제"})
 

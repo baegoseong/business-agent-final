@@ -84,7 +84,7 @@ class RepeatTest(unittest.TestCase):
             result = service.save_record(dict(entry["fields"]), entry["diary"], NOW)
             with self.subTest(case=case["name"], nth=seen[case["name"]]):
                 self.assertEqual(result["decision"]["choice"], FOLLOW if third else IDLE)
-                self.assertEqual(result["decision"]["decided_by"], "code")
+                self.assertEqual(result["decision"]["decided_by"], "agent")
         self.assertEqual(ai.count("choose"), 0)
 
 
@@ -115,6 +115,8 @@ class TwoPetsTest(unittest.TestCase):
                     store = Store(None)
                     for record in pet["records"]:
                         store.add_record(dict(record))
+                    for answer in pet.get("answers", []):
+                        store.add_answer(dict(answer))
                     service = PetService(store, FakeAI(fail_choose=True))
                     result = service.save_record(
                         dict(diary["fields"]), diary["diary"], NOW)
@@ -141,8 +143,9 @@ class FirstTimeTest(unittest.TestCase):
         cases = [
             ("감정 없음", fields("발표·시험", "공부"), ASK),
             ("나쁜 감정, 이유 없음", fields("과제", "폰 보기", "불안"), ASK),
+            # 짜증일 때 해 볼 행동을 아직 모르므로 그것을 묻는다(요구 37).
             ("나쁜 감정, 이유 있음",
-             fields("일·알바", "먹기", "짜증", reason="손님이 많아서"), IDLE),
+             fields("일·알바", "먹기", "짜증", reason="손님이 많아서"), ASK),
             ("좋은 감정", fields("인간관계", "사람 만나기", "기쁨"), IDLE),
             ("예정", fields("휴식", date="2026-12-10", planned=True), IDLE),
         ]

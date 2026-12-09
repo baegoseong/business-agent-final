@@ -1,0 +1,185 @@
+"""요구 6·7·30~40: 펫(에이전트)이 실험을 정하고, 결과를 보고 알고 있는 것을 고친다."""
+
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.request
+from datetime import timedelta
+
+from pet.service import PetService
+from pet.store import Store
+from server import make_server
+from tests.fakes import FakeAI
+from tests.helpers import ASK, DEMO, IDLE, NOW, fields
+
+CHECK = "확인하기"
+
+
+class LoopTest(unittest.TestCase):
+    """요구 40: 묻기 → 먼저 해 보이기 → [해 볼게] → 결과 3번 → 결론."""
+
+    def setUp(self):
+        self.ai = FakeAI(fail_choose=True)
+        self.service = PetService(Store(None), self.ai)
+        self.number = 0
+
+    def save(self, emotion, action=None, situation="일·알바"):
+        self.number += 1
+        values = fields(situation, action, emotion, date=f"2026-12-{self.number:02d}", reason="일이 많아서")
+        return self.service.save_record(values, "일기", NOW + timedelta(days=self.number))
+
+    def test_one_full_round(self):
+        first = self.save("불안")
+        self.assertEqual(first["decision"]["choice"], ASK)
+        self.assertEqual(first["reaction"]["question"]["kind"], "helps")
+        self.service.answer_helps("불안", "산책·운동", NOW)
+
+        for outcome in ("나아졌어", "나아졌어", "그대로였어"):
+            offered = self.save("불안")
+            self.assertEqual(offered["decision"]["choice"], DEMO)
+            self.assertEqual(offered["reaction"]["pose"], "산책·운동")
+            self.assertEqual(offered["reaction"]["question"]["kind"], "trial")
+            self.service.answer_trial("불안", "산책·운동", "해 볼게", NOW)
+
+            asked = self.save("기쁨", situation="휴식")
+            self.assertEqual(asked["decision"]["choice"], CHECK)
+            question = asked["reaction"]["question"]
+            self.assertEqual(question["kind"], "result")
+            result = self.service.answer_result(question["trial_id"], outcome, NOW)
+
+        self.assertEqual(result["conclusion"], "도움이 됐다")
+        book = self.service.experiment_notebook()
+        anxious = next(e for e in book["emotions"] if e["emotion"] == "불안")
+        self.assertEqual([r["action"] for r in anxious["known"]], ["산책·운동"])
+        self.assertEqual((anxious["known"][0]["good"], anxious["known"][0]["bad"]), (2, 1))
+        self.assertIsNone(book["pending"])
+        self.assertEqual(self.ai.count("choose"), 0)  # 요구 6: AI는 고르지 않는다.
+
+    def test_a_new_diary_with_the_action_closes_the_trial(self):
+        self.service.answer_helps("피곤", "눕기·자기", NOW)
+        self.save("피곤")
+        self.service.answer_trial("피곤", "눕기·자기", "해 볼게", NOW)
+        done = self.save("편안", "눕기·자기")
+        self.assertEqual(done["decision"]["choice"], CHECK)
+        self.assertIsNone(done["reaction"]["question"])
+        self.assertEqual(done["reaction"]["pose"], "눕기·자기")
+        self.assertIn("2번만 더", done["decision"]["plan"])
+        self.assertIsNone(self.service.experiment_notebook()["pending"])
+
+    def test_check_on_open(self):
+        self.service.answer_helps("우울", "사람 만나기", NOW)
+        self.service.answer_trial("우울", "사람 만나기", "해 볼게", NOW)
+        opened = self.service.open_app(NOW)
+        self.assertEqual(opened["decision"]["choice"], CHECK)
+        self.assertEqual(opened["reaction"]["question"]["options"], ["나아졌어", "그대로였어", "못 했어"])
+
+    def test_skip_then_ask_nothing_more(self):
+        self.service.answer_helps("짜증", "먹기", NOW)
+        self.assertEqual(self.save("짜증")["decision"]["choice"], DEMO)
+        self.service.answer_trial("짜증", "먹기", "다른 걸 할래", NOW)
+        self.assertEqual(self.save("짜증")["decision"]["choice"], IDLE)
+
+    def test_one_trial_at_a_time(self):
+        self.service.answer_trial("불안", "먹기", "해 볼게", NOW)
+        with self.assertRaises(ValueError):
+            self.service.answer_trial("불안", "산책·운동", "해 볼게", NOW)
+
+    def test_could_not_try_is_not_a_result(self):
+        trial = self.service.answer_trial("불안", "먹기", "해 볼게", NOW)
+        result = self.service.answer_result(trial["id"], "못 했어", NOW)
+        self.assertEqual(result["outcome"], "none")
+        anxious = self.service.experiment_notebook()["emotions"][0]
+        self.assertEqual(anxious["known"] + anxious["learning"], [])
+
+    def test_wrong_answers(self):
+        with self.assertRaises(ValueError):
+            self.service.answer_helps("기쁨", "먹기", NOW)
+        with self.assertRaises(ValueError):
+            self.service.answer_helps("불안", "기타", NOW)
+        with self.assertRaises(ValueError):
+            self.service.answer_trial("불안", "먹기", "응", NOW)
+        with self.assertRaises(ValueError):
+            self.service.answer_result("a99", "나아졌어", NOW)
+
+
+class StepsTest(unittest.TestCase):
+    """요구 7·31·32: 고를 때까지 살핀 단계와 까닭, 알아챈 것과 정한 것을 남긴다."""
+
+    def test_the_trace_stops_at_the_choice(self):
+        service = PetService(Store(None))
+        result = service.save_record(fields("과제", None, "불안", reason="마감"), "일기", NOW)
+        decision = result["decision"]
+        self.assertEqual(decision["decided_by"], "agent")
+        steps = decision["steps"]
+        self.assertEqual([s["hit"] for s in steps], [False] * (len(steps) - 1) + [True])
+        self.assertEqual(steps[-1]["choice"], decision["choice"])
+        # 이번 일기와 상관없는 단계는 속마음이 비어 화면에 보이지 않는다.
+        self.assertEqual(steps[1]["note"], "")
+        self.assertTrue(steps[-1]["note"])
+        self.assertEqual(decision["insight"], steps[-1]["note"].removeprefix("근데 "))
+        self.assertTrue(decision["then"].startswith("그래서"))
+        self.assertTrue(decision["plan"])
+        for text in [decision["insight"], decision["plan"], decision["then"]]:
+            self.assertNotIn("요.", text)  # 펫의 반말
+
+
+class SamePetDifferentNotebookTest(unittest.TestCase):
+    """요구 39: 같은 일기라도 실험 노트가 다르면 펫이 다르게 행동한다."""
+
+    def test_same_diary(self):
+        quiet = PetService(Store(None))
+        quiet.answer_helps("불안", None, NOW)
+        told = PetService(Store(None))
+        told.answer_helps("불안", "청소·정리", NOW)
+        values = fields("과제", None, "불안", reason="마감")
+        self.assertEqual(quiet.save_record(dict(values), "일기", NOW)["decision"]["choice"], IDLE)
+        self.assertEqual(told.save_record(dict(values), "일기", NOW)["decision"]["choice"], DEMO)
+
+
+class ApiTest(unittest.TestCase):
+    """실험 답과 실험 노트의 주소."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.data_path = os.path.join(folder, "pet.json")
+        self.server = make_server(PetService(Store(self.data_path)), ai_enabled=False, port=0)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def call(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(self.base + path, data=data,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def test_answers_and_notebook(self):
+        self.assertEqual(self.call("/api/answers/helps", {"emotion": "불안", "action": "먹기"})[0], 200)
+        status, body = self.call("/api/answers/trial",
+                                 {"emotion": "불안", "action": "먹기", "answer": "해 볼게"})
+        self.assertEqual(status, 200)
+        status, book = self.call("/api/notebook")
+        self.assertEqual(book["pending"], {"emotion": "불안", "action": "먹기"})
+        status, result = self.call("/api/answers/result",
+                                   {"trial_id": body["answer"]["id"], "answer": "나아졌어"})
+        self.assertEqual((status, result["outcome"]), (200, "good"))
+        # 앱을 다시 시작해도 남는다(요구 17).
+        self.assertEqual(len(Store(self.data_path).answers), 3)
+
+    def test_bad_answer_is_400(self):
+        status, body = self.call("/api/answers/result", {"trial_id": "a1", "answer": "몰라"})
+        self.assertEqual(status, 400)
+        self.assertIn("answer", body["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

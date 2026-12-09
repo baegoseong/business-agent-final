@@ -17,14 +17,12 @@ from unittest import mock
 
 import server
 from pet.ai_client import AIError, OpenRouterAI
-from tests.helpers import ASK, COMPARE, NOW, TODAY
+from tests.helpers import NOW, TODAY
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = "TEST-KEY-123"
-CONTEXT = {"trigger": "save", "new_record": None, "details": {}}
 FROM_AI = {"situation": "과제", "emotion": "불안", "action": "공부",
            "time_slot": "밤", "reason": None, "planned": False}
-PICKED = {"choice": COMPARE, "reason": "견줘 보려고"}
 FREE = ("a/x:free", "a/x:free,b/y:free")
 NOT_FREE = ("test/model", "a/x:free,b/y", "b/y,a/x:free", "a/x:free-preview", "a/free")
 
@@ -84,8 +82,7 @@ class FreeModelGuardTest(NoNetworkCase):
         self.respond(FROM_AI)
         for model in NOT_FREE:
             ai = OpenRouterAI(KEY, model)
-            for name, call in (("extract", lambda: ai.extract("일기", TODAY)),
-                               ("choose", lambda: ai.choose([ASK, COMPARE], CONTEXT))):
+            for name, call in (("extract", lambda: ai.extract("일기", TODAY)),):
                 with self.subTest(model=model, method=name):
                     self.urlopen.reset_mock()
                     with self.assertRaises(AIError):
@@ -101,11 +98,6 @@ class FreeModelGuardTest(NoNetworkCase):
                 self.respond(FROM_AI)
                 self.assertEqual(ai.extract("일기", TODAY), FROM_AI)
                 self.assertEqual(self.urlopen.call_count, 1)
-            with self.subTest(model=model, method="choose"):
-                self.urlopen.reset_mock()
-                self.respond(PICKED)
-                self.assertEqual(ai.choose([ASK, COMPARE], CONTEXT), PICKED)
-                self.assertEqual(self.urlopen.call_count, 1)
 
     def test_a_fake_transport_is_not_checked(self):
         transport = Transport(reply(FROM_AI))
@@ -119,16 +111,12 @@ class ModelsFieldTest(unittest.TestCase):
     """결정 k: 쉼표로 여러 모델을 적으면 요청 본문에 models를 보낸다."""
 
     def payloads(self, model):
-        """extract와 choose가 보낸 요청 본문."""
-        for name, content in (("extract", FROM_AI), ("choose", PICKED)):
-            transport = Transport(reply(content))
-            ai = OpenRouterAI(KEY, model, transport=transport)
-            if name == "extract":
-                ai.extract("일기", TODAY)
-            else:
-                ai.choose([ASK, COMPARE], CONTEXT)
-            [body] = transport.bodies
-            yield name, json.loads(body.decode("utf-8"))
+        """extract가 보낸 요청 본문."""
+        transport = Transport(reply(FROM_AI))
+        ai = OpenRouterAI(KEY, model, transport=transport)
+        ai.extract("일기", TODAY)
+        [body] = transport.bodies
+        yield "extract", json.loads(body.decode("utf-8"))
 
     def test_several_models(self):
         for models in (["a/x:free", "b/y:free"], ["a/x:free", "b/y:free", "c/z:free"]):

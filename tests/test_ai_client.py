@@ -8,12 +8,9 @@ import urllib.error
 
 from pet.ai_client import AIError, OpenRouterAI, make_ai, parse_json_object
 from pet.env import load_env
-from pet.judgement import decide
-from tests.helpers import ASK, COMPARE
 
 KEY = "TEST-KEY-123"
 URL = "https://openrouter.ai/api/v1/chat/completions"
-CONTEXT = {"trigger": "save", "new_record": None, "details": {}}
 
 
 def reply(content):
@@ -101,16 +98,6 @@ class OpenRouterRequestTest(unittest.TestCase):
         self.assertNotIn(KEY.encode(), body)
         self.assertEqual(timeout, 20)
 
-    def test_choose(self):
-        picked = {"choice": COMPARE, "reason": "견줘 보려고"}
-        transport = Transport(reply(json.dumps(picked, ensure_ascii=False)))
-        ai = OpenRouterAI(KEY, "test/model", transport=transport, timeout=5)
-        self.assertEqual(ai.choose([ASK, COMPARE], CONTEXT), picked)
-        self.assertEqual(transport.requests[0][0], URL)
-        self.assertEqual(transport.requests[0][3], 5)
-
-
-class OpenRouterFailureTest(unittest.TestCase):
     def broken(self):
         return {
             "연결 실패": Transport(error=urllib.error.URLError("down")),
@@ -129,15 +116,6 @@ class OpenRouterFailureTest(unittest.TestCase):
             with self.subTest(label, method="extract"):
                 with self.assertRaises(AIError):
                     ai.extract("일기", "2026-12-03")
-            with self.subTest(label, method="choose"):
-                with self.assertRaises(AIError):
-                    ai.choose([ASK, COMPARE], CONTEXT)
-
-    def test_a_failing_ai_falls_back_to_the_fixed_order(self):
-        ai = OpenRouterAI(KEY, "test/model", transport=Transport(error=OSError("down")))
-        decision = decide([ASK, COMPARE], ai, CONTEXT)
-        self.assertEqual(decision["choice"], ASK)
-        self.assertEqual(decision["decided_by"], "fallback")
 
 
 if __name__ == "__main__":

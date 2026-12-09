@@ -18,7 +18,7 @@ from tests.test_server import KEY, FakeTransport, ServerCase
 
 DIARY = "도서관에서 밤까지 과제를 했다."
 SECRET = "zq7fk9-비밀일기"
-SAVED_KEYS = {"saved", "record", "candidates", "decision", "reaction", "evidence"}
+SAVED_KEYS = {"saved", "record", "records", "candidates", "decision", "reaction", "evidence"}
 
 
 class ApiCase(ServerCase):
