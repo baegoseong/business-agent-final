@@ -21,6 +21,23 @@ RESULT_BAD = "그대로였어"
 RESULT_NONE = "못 했어"
 RESULT_ANSWERS = [RESULT_GOOD, RESULT_BAD, RESULT_NONE]
 TRIABLE = [a for a in ACTIONS if a != "기타"]  # '기타'는 해 보자고 할 수 없다.
+OWN_MAX = 30  # 목록에 없는 행동을 내 말로 적을 때 길이
+
+
+def clean_action(value) -> str | None:
+    """해 볼 행동. 목록의 행동이거나, 목록에 없으면 내가 쓴 말 그대로(30자 이하). 아니면 None."""
+    if value in TRIABLE:
+        return value
+    if not isinstance(value, str):
+        return None
+    words = value.strip().rstrip(" .!~…")
+    if not words or len(words) > OWN_MAX or words in ACTIONS:
+        return None
+    return words
+
+
+def _order(action: str) -> int:
+    return ACTIONS.index(action) if action in ACTIONS else len(ACTIONS)
 
 
 def _outcome(emotion: str | None) -> str | None:
@@ -121,7 +138,7 @@ def notebook(records: list[dict], answers: list[dict]) -> dict:
         if result["record_id"] and result["record_id"] not in row["record_ids"]:
             row["record_ids"].append(result["record_id"])
     for answer in said_helps(answers):
-        if answer.get("action") in TRIABLE:
+        if clean_action(answer.get("action")):
             item(answer["emotion"], answer["action"])["said"] = True
     for trial in trials(answers):
         if trial.get("answer") == SKIP:
@@ -137,7 +154,7 @@ def notebook(records: list[dict], answers: list[dict]) -> dict:
             if total >= CONCLUDE_AT:
                 row["conclusion"] = HELPED if row["good"] > row["bad"] else NOT_HELPED
             del row["last"]
-        rows.sort(key=lambda r: (-(r["good"] - r["bad"]), r["good"] + r["bad"], ACTIONS.index(r["action"])))
+        rows.sort(key=lambda r: (-(r["good"] - r["bad"]), r["good"] + r["bad"], _order(r["action"])))
         ordered[emotion] = rows
     return ordered
 

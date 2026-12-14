@@ -46,7 +46,8 @@ const ACTION_WORDS = {
 };
 // 펫이 말할 때 쓰는 이름(단추에는 목록 이름을 그대로 쓴다).
 const TALK = { "눕기·자기": "눕기", "산책·운동": "산책", "청소·정리": "청소", "기타": "그거" };
-const talk = (action) => TALK[action] || action;
+// 목록에 없는 행동(내가 쓴 말)은 따옴표로 감싼다.
+const talk = (action) => TALK[action] || (ACTION_WORDS[action] ? action : `'${action}'`);
 const OFF_MESSAGE = "AI 설정이 없어 일기를 저장할 수 없어요. .env에 OPENROUTER_API_KEY와 OPENROUTER_MODEL(무료 :free 모델만)을 적고 서버를 다시 켜 주세요.";
 
 const state = {
@@ -622,15 +623,21 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     input.type = "text";
     input.placeholder = placeholder;
     input.setAttribute("aria-label", placeholder);
+    // 글 칸 바로 아래에 지금 상태를 적는다(말풍선은 화면 위쪽이라 안 보일 수 있다).
+    const status = el("p", "", "status");
+    status.setAttribute("role", "status");
     const send = async () => {
       const text = input.value.trim();
       if (!text || input.disabled) return;
       showError(null);
       input.disabled = true;
       reply.disabled = true;
+      status.textContent = "펫이 읽는 중이에요…";
       try {
         if (await onText(text)) return;
+        status.textContent = state.said || "";  // 알아듣지 못했을 때 펫이 한 말
       } catch (error) {
+        status.textContent = "";
         showError(error);
       }
       input.disabled = false;
@@ -643,13 +650,15 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     });
     const row = el("div", null, "answer-row");
     row.append(input, reply);
-    box.append(row, el("p", "글로 답하면 알아들으려고 AI에게 보내요.", "sub"));
+    box.append(row, status, el("p", "글로 답하면 알아들으려고 AI에게 보내요.", "sub"));
   };
   // 글로 쓴 행동을 목록의 행동으로 읽는다. 못 읽으면 펫이 단추로 골라 달라고 한다.
   const readAction = async (text) => {
     const result = await api("/api/answers/action-text", { text });
     if (result.understood) return result.action;
-    say(result.reason === "unclear" ? "음, 잘 모르겠어. 단추로 골라 줄래?" : "지금은 못 알아들었어. 단추로 골라 줄래?");
+    say({ unclear: "음, 뭘 할지 잘 모르겠어. 조금만 더 적어 줄래?",
+          too_long: "조금만 짧게 적어 줄래? 30자까지 받을 수 있어." }[result.reason]
+        || "지금은 못 알아들었어. 다시 적어 줄래?");
     return null;
   };
 
@@ -736,7 +745,9 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       const result = await api("/api/answers/prediction-text",
         { ...base, text, emotion: next ? next.emotion : null });
       if (!result.understood) {
-        say(result.reason === "unclear" ? "음, 뭘 할지 조금만 더 적어 줄래?" : "지금은 못 알아들었어. 다시 적어 줄래?");
+        say({ unclear: "음, 뭘 할지 조금만 더 적어 줄래?",
+              too_long: "조금만 짧게 적어 줄래? 30자까지 받을 수 있어." }[result.reason]
+            || "지금은 못 알아들었어. 다시 적어 줄래?");
         return false;
       }
       if (result.answer === "맞아") {

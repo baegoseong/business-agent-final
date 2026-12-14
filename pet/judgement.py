@@ -171,7 +171,10 @@ def foresee(target: dict, records: list[dict], answers: list[dict]) -> dict:
 
 
 def talk(action: str) -> str:
-    return TALK.get(action, action)
+    """말할 때의 행동 이름. 목록에 없는 행동(내가 쓴 말)은 따옴표로 감싼다."""
+    if action in TALK:
+        return TALK[action]
+    return f"'{action}'"
 
 
 def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
@@ -372,7 +375,7 @@ def _plan(step: str, data: dict) -> str:
             past = f"전에 {when(emotion)} {DID.get(action, '해 봤더니')} {seen + ' ' if seen else ''}괜찮아졌잖아."
         else:
             past = f"네가 {josa(talk(action), '이', '가')} 도움이 된다고 했잖아."
-        return f"{TRY.get(action, '그거 해 보는 건 어때?')} {past} 내가 먼저 해 볼게!"
+        return f"{TRY.get(action, f'{talk(action)} 다시 해 보는 건 어때?')} {past} 내가 먼저 해 볼게!"
     if step == "ask_helps":
         return f"{when(data['emotion'])} 뭘 하면 좀 나아지는지 알고 싶어."
     if step == "still" and "welcome" in data:
@@ -481,7 +484,8 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
     if step == "suggest":
         row, feel = data["row"], data["emotion"]
         better = "좀 나아지더라" if row["good"] else "나아질 것 같아"
-        return when(feel), f"{DO_IF.get(row['action'], '그러면')} {better}", INNER_TRY.get(row["action"], "그거 해 볼까?")
+        doing = DO_IF.get(row["action"], f"{talk(row['action'])} 하면")
+        return when(feel), f"{doing} {better}", INNER_TRY.get(row["action"], "그거 또 해 볼까?")
     if step == "ask_helps":
         return when(data["emotion"]), "뭘 하면 나아지는지 아직 모르겠어", "뭘 하면 좀 나아지더라…?"
     if step == "follow":

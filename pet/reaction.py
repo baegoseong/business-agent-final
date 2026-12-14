@@ -151,7 +151,7 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
     if choice == "먼저 해 보이기":
         record = _need(new_record, choice)
         row = _need(data.get("row") or suggestion(records, answers, new_emotion), choice)
-        speech = DEMO_SPEECH[row["action"]]
+        speech = DEMO_SPEECH.get(row["action"], DEMO_SPEECH["기타"])
         question = None if data.get("light") else _question("trial", f"{josa(talk(row['action']), '은', '는')} 어때?", record_id=record["id"],
                              action=row["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
         return _reaction(choice, pose_of(row["action"]), "편안", speech, question=question,

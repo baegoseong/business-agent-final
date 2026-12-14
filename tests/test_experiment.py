@@ -216,7 +216,12 @@ class PredictionTextTest(unittest.TestCase):
 
     def test_unclear(self):
         self.assertEqual(self.answer(self.service(None), "모르겠어"), {"understood": False, "reason": "unclear"})
-        self.assertEqual(self.answer(self.service("기타"), "음악 들을래"), {"understood": False, "reason": "unclear"})
+
+    def test_own_words(self):
+        service = self.service("기타")
+        result = self.answer(service, "노래방 가서 스트레스를 풀고 와야겠어.")
+        self.assertEqual(result, {"understood": True, "answer": "아니야",
+                                  "action": "노래방 가서 스트레스를 풀고 와야겠어", "trial": True})
 
 
 class SuggestWordsTest(unittest.TestCase):
@@ -235,13 +240,32 @@ class ActionTextTest(unittest.TestCase):
         ai = FakeAI(extract={"situation": "기타", "emotion": None, "action": "청소·정리", "time_slot": "밤",
                              "reason": None, "planned": False})
         self.assertEqual(PetService(Store(None), ai).read_action("방 정리할래", NOW),
-                         {"understood": True, "action": "청소·정리"})
+                         {"understood": True, "action": "청소·정리", "own": False})
 
-    def test_other_is_unclear(self):
+    def test_other_is_my_own_words(self):
+        """목록에 없는 행동은 내가 쓴 말 그대로 받는다."""
         ai = FakeAI(extract={"situation": "기타", "emotion": None, "action": "기타", "time_slot": "밤",
                              "reason": None, "planned": False})
-        self.assertEqual(PetService(Store(None), ai).read_action("음악 들을래", NOW),
+        self.assertEqual(PetService(Store(None), ai).read_action("노래방 가서 스트레스 풀래!", NOW),
+                         {"understood": True, "action": "노래방 가서 스트레스 풀래", "own": True})
+
+    def test_nothing_to_do_is_unclear(self):
+        ai = FakeAI(extract={"situation": "기타", "emotion": None, "action": None, "time_slot": "밤",
+                             "reason": None, "planned": False})
+        self.assertEqual(PetService(Store(None), ai).read_action("모르겠어", NOW),
                          {"understood": False, "reason": "unclear"})
+
+    def test_own_words_go_through_a_whole_round(self):
+        service = PetService(Store(None))
+        service.answer_helps("짜증", "노래방 가기", NOW)
+        saved = service.save_record(fields("일·알바", None, "짜증", reason="손님"), "일기", NOW)
+        self.assertEqual(saved["decision"]["choice"], DEMO)
+        self.assertEqual(saved["reaction"]["question"]["action"], "노래방 가기")
+        self.assertEqual(saved["reaction"]["pose"], "기본")
+        trial = service.answer_trial("짜증", "노래방 가기", "해 볼게", NOW)
+        service.answer_result(trial["id"], "나아졌어", NOW)
+        row = service.experiment_notebook()["emotions"][2]["learning"][0]
+        self.assertEqual((row["action"], row["good"]), ("노래방 가기", 1))
 
 
 class StepsTest(unittest.TestCase):

@@ -12,6 +12,7 @@ from .experiment import (
     RESULT_BAD,
     RESULT_GOOD,
     TRIABLE,
+    clean_action,
     TRIAL_ANSWERS,
     notebook,
     notebook_view,
@@ -139,6 +140,14 @@ class PetService:
         return {"trial": trial, "outcome": outcome, "record": record, "row": row}
 
     @staticmethod
+    def _own(action) -> str:
+        """목록의 행동이거나 내가 쓴 말(30자 이하)."""
+        cleaned = clean_action(action)
+        if cleaned is None:
+            raise ValueError("action(행동): 목록의 행동이나 30자 이하의 말로 적어 주세요.")
+        return cleaned
+
+    @staticmethod
     def _check_choice(name: str, value, allowed: list) -> None:
         if value not in allowed:
             raise ValueError(f"{name}: {', '.join(str(a) for a in allowed)} 중 하나여야 해요.")
@@ -147,7 +156,7 @@ class PetService:
         """'E일 때 뭘 하면 나아져?'에 답한다. action이 None이면 '잘 모르겠어'."""
         self._check_choice("emotion(감정)", emotion, BAD_EMOTIONS)
         if action is not None:
-            self._check_choice("action(행동)", action, TRIABLE)
+            action = self._own(action)
         with self._lock:
             return self.store.add_answer({"kind": "helps", "emotion": emotion, "action": action,
                                           "after_seq": self.store.last_seq, "at": _stamp(now)})
@@ -155,7 +164,7 @@ class PetService:
     def answer_trial(self, emotion: str, action: str, answer: str, now: datetime) -> dict:
         """펫이 해 보자고 한 행동에 [해 볼게] 또는 [다른 걸 할래]로 답한다."""
         self._check_choice("emotion(감정)", emotion, BAD_EMOTIONS)
-        self._check_choice("action(행동)", action, TRIABLE)
+        action = self._own(action)
         self._check_choice("answer(답)", answer, TRIAL_ANSWERS)
         with self._lock:
             if answer == TRIAL_ANSWERS[0] and pending_trial(self.store.answers):
@@ -178,9 +187,15 @@ class PetService:
         if result["source"] != "ai":
             return {"understood": False, "reason": "off" if self.ai is None else "failed"}
         action = result["fields"]["action"]
-        if action not in TRIABLE:
+        if action is None:
             return {"understood": False, "reason": "unclear"}
-        return {"understood": True, "action": action}
+        if action in TRIABLE:
+            return {"understood": True, "action": action, "own": False}
+        # 목록에 없는 행동(노래방 등)은 내가 쓴 말 그대로 받는다.
+        own = clean_action(text)
+        if own is None:
+            return {"understood": False, "reason": "too_long"}
+        return {"understood": True, "action": own, "own": True}
 
     def answer_result_text(self, trial_id: str, text: str, now: datetime) -> dict:
         """기다리는 실험에 글로 답한다. AI가 글에서 기분을 읽어 나아졌는지 정한다."""
@@ -247,12 +262,16 @@ class PetService:
         if result["source"] != "ai":
             return {"understood": False, "reason": "off" if self.ai is None else "failed"}
         mine = result["fields"]["action"]
-        if mine is None or mine == "기타":
+        if mine is None:
             return {"understood": False, "reason": "unclear"}
+        if mine == "기타":  # 목록에 없는 행동은 내가 쓴 말 그대로
+            mine = clean_action(text)
+            if mine is None:
+                return {"understood": False, "reason": "too_long"}
         answer = PREDICTION_ANSWERS[0] if mine == action else PREDICTION_ANSWERS[1]
         self.answer_prediction(situation, action, planned_record_id, answer, now, text=text.strip())
         trial = None
-        if answer == PREDICTION_ANSWERS[1] and emotion in BAD_EMOTIONS and mine in TRIABLE:
+        if answer == PREDICTION_ANSWERS[1] and emotion in BAD_EMOTIONS:
             with self._lock:
                 if pending_trial(self.store.answers) is None:
                     trial = self.answer_trial(emotion, mine, TRIAL_ANSWERS[0], now)
