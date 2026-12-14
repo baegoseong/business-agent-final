@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .experiment import RESULT_ANSWERS, TRIAL_ANSWERS, TRIABLE, pending_trial, suggestion
-from .judgement import WELCOME_SPEECH, josa, open_prediction_target, prediction_target, talk, when as feeling_when
+from .judgement import WELCOME_SPEECH, foresee, josa, open_prediction_target, prediction_target, talk, when as feeling_when
 from .patterns import find_patterns, latest_good_and_bad, pattern_of
 from .records import pose_of
 
@@ -17,18 +17,6 @@ FOLLOW_SPEECH = {
     "쇼핑": "나도 구경하러 갈래!",
     "청소·정리": "나도 치우고 정리할래!",
     "기타": "나도 따라 해 볼래!",
-}
-
-PREDICT_VERB = {
-    "폰 보기": "폰 볼",
-    "눕기·자기": "누워 있을",
-    "먹기": "뭘 먹을",
-    "공부": "공부할",
-    "산책·운동": "몸을 움직일",
-    "사람 만나기": "누굴 만날",
-    "쇼핑": "쇼핑할",
-    "청소·정리": "청소할",
-    "기타": "늘 하던 걸 할",
 }
 
 DEMO_SPEECH = {
@@ -123,14 +111,16 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
             target = prediction_target(records, answers, _need(new_record, choice))
         else:
             target = open_prediction_target(records, answers, today)
-        target = _need(target, choice)
+        target = _need(data.get("target") or target, choice)
         situation, action = target["situation"], target["action"]
-        when = "이번에도" if situation == "기타" else f"이번 {situation} 때도"
-        text = f"{when} {PREDICT_VERB[action]} 것 같아?"
+        ahead = data.get("foresee") or foresee(target, records, answers)
+        text = ahead["question"]
         question = _question(
             "prediction", text, situation=situation, action=action,
             planned_record_id=target["planned_record_id"],
         )
+        if ahead["next"]:
+            question["next"] = {**ahead["next"], "options": list(TRIABLE)}
         return _reaction(
             choice, pose_of(action), target["pattern"]["top_emotion"], text,
             question=question, evidence_ids=target["pattern"]["record_ids"],
@@ -162,7 +152,7 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
         record = _need(new_record, choice)
         row = _need(data.get("row") or suggestion(records, answers, new_emotion), choice)
         speech = DEMO_SPEECH[row["action"]]
-        question = _question("trial", f"{josa(talk(row['action']), '은', '는')} 어때?", record_id=record["id"],
+        question = None if data.get("light") else _question("trial", f"{josa(talk(row['action']), '은', '는')} 어때?", record_id=record["id"],
                              action=row["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
         return _reaction(choice, pose_of(row["action"]), "편안", speech, question=question,
                          evidence_ids=row["record_ids"])

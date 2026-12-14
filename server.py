@@ -112,6 +112,9 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
     def post_result(body):
         return service.answer_result(body.get("trial_id"), body.get("answer"), datetime.now())
 
+    def post_action_text(body):
+        return service.read_action(body.get("text"), datetime.now())
+
     def post_result_text(body):
         return service.answer_result_text(body.get("trial_id"), body.get("text"), datetime.now())
 
@@ -120,6 +123,7 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
         "/api/answers/trial": post_trial,
         "/api/answers/result": post_result,
         "/api/answers/result-text": post_result_text,
+        "/api/answers/action-text": post_action_text,
         "/api/diaries": post_diary,
         "/api/records/delete": post_delete,
         "/api/answers/clarify-text": post_clarify_text,

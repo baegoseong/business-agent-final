@@ -457,7 +457,7 @@ function reactionLine(reaction) {
   if (choice === "따라 하기") return `${name}도 ${words.follow}`;
   if (choice === "먼저 해 보이기") return `${subject} 먼저 ${words.show}`;
   if (choice === "예측하기") {
-    return `${subject} ${(ACTION_WORDS[question.action] || words).ask} 물어봐요`;
+    return question.next ? `${subject} 힘들어지기 전에 물어봐요` : `${subject} 이번에도 그럴지 물어봐요`;
   }
   if (choice === "확인하기") return question ? `${subject} 해 보니 어땠는지 물어봐요` : `${subject} 결과를 노트에 적어요`;
   if (choice === "되묻기") {
@@ -586,32 +586,6 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     renderRoomView();
   };
 
-  if (question.kind === "prediction") {
-    for (const answer of ["맞아", "아니야"]) {
-      const option = button(answer, async () => {
-        showError(null);
-        const controls = box.querySelectorAll("button");
-        controls.forEach((c) => { c.disabled = true; });
-        try {
-          await api("/api/answers/prediction", {
-            situation: question.situation,
-            action: question.action,
-            planned_record_id: question.planned_record_id,
-            answer,
-          });
-          box.replaceChildren();
-          say("알려 줘서 고마워.");
-        } catch (error) {
-          controls.forEach((c) => { c.disabled = false; });
-          showError(error);
-        }
-      });
-      option.className = "btn option";
-      box.append(option);
-    }
-    return;
-  }
-
   // 단추로 답하는 질문: 누르면 서버에 보내고 펫이 짧게 답한다.
   const choices = (options, send) => {
     box.replaceChildren();
@@ -636,7 +610,45 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     ? (text) => { $("#followup-note").textContent = text; $("#followup-note").hidden = false; }
     : (text) => { state.planNote = text; };
 
-  const askTrial = (emotion, action) => choices([["해 볼게", "해 볼게"], ["다른 걸 할래", "다른 걸 할래"]], async (answer) => {
+  // 단추 아래의 글 칸. 쓴 글은 AI가 읽는다(AI를 쓸 수 없으면 두지 않는다).
+  const textRow = (placeholder, onText) => {
+    if (!state.aiEnabled) return;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder);
+    const send = async () => {
+      const text = input.value.trim();
+      if (!text || input.disabled) return;
+      showError(null);
+      input.disabled = true;
+      reply.disabled = true;
+      try {
+        if (await onText(text)) return;
+      } catch (error) {
+        showError(error);
+      }
+      input.disabled = false;
+      reply.disabled = false;
+    };
+    const reply = button("답하기", send);
+    reply.className = "btn";
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) send();
+    });
+    const row = el("div", null, "answer-row");
+    row.append(input, reply);
+    box.append(row, el("p", "글로 답하면 알아들으려고 AI에게 보내요.", "sub"));
+  };
+  // 글로 쓴 행동을 목록의 행동으로 읽는다. 못 읽으면 펫이 단추로 골라 달라고 한다.
+  const readAction = async (text) => {
+    const result = await api("/api/answers/action-text", { text });
+    if (result.understood) return result.action;
+    say(result.reason === "unclear" ? "음, 잘 모르겠어. 단추로 골라 줄래?" : "지금은 못 알아들었어. 단추로 골라 줄래?");
+    return null;
+  };
+
+  const decideTrial = async (emotion, action, answer) => {
     await api("/api/answers/trial", { emotion, action, answer });
     box.replaceChildren();
     if (answer === "해 볼게") {
@@ -646,18 +658,26 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       plan(`알겠어, ${josa(talk(action), "은", "는")} 이번엔 빼 둘게.`);
       say("알겠어. 다른 걸 찾아볼게.");
     }
-  });
+  };
+  const askTrial = (emotion, action) => {
+    choices([["해 볼게", "해 볼게"], ["다른 걸 할래", "다른 걸 할래"]], (answer) => decideTrial(emotion, action, answer));
+    // 펫이 고른 것 말고 내가 해 볼 것을 글로 쓴다.
+    textRow("또는 해 보고 싶은 걸 글로 써 줘", async (text) => {
+      const mine = await readAction(text);
+      if (!mine) return false;
+      await decideTrial(emotion, mine, "해 볼게");
+      return true;
+    });
+  };
 
   if (question.kind === "trial") {
     askTrial(question.emotion, question.action);
     return;
   }
 
-  if (question.kind === "helps") {
-    const options = question.options.map((action) => [action, action]);
-    options.push(["잘 모르겠어", null]);
-    choices(options, async (action) => {
-      await api("/api/answers/helps", { emotion: question.emotion, action });
+  const askHelps = (emotion, options) => {
+    const picked = async (action) => {
+      await api("/api/answers/helps", { emotion, action });
       if (action === null) {
         box.replaceChildren();
         plan("괜찮아. 일기가 쌓이면 뭘 했을 때 나아졌는지 내가 찾아볼게.");
@@ -666,8 +686,56 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       }
       plan(`${josa(talk(action), "이", "가")} 도움이 될 것 같구나. 기억해 둘게.`);
       say(`${talk(action)}, 지금 해 볼래?`);
-      askTrial(question.emotion, action);
+      askTrial(emotion, action);
+    };
+    choices([...options.map((action) => [action, action]), ["잘 모르겠어", null]], picked);
+    textRow("또는 뭘 하면 나아지는지 글로 써 줘", async (text) => {
+      const action = await readAction(text);
+      if (!action) return false;
+      await picked(action);
+      return true;
     });
+  };
+
+  if (question.kind === "prediction") {
+    for (const answer of ["맞아", "아니야"]) {
+      const option = button(answer, async () => {
+        showError(null);
+        const controls = box.querySelectorAll("button");
+        controls.forEach((c) => { c.disabled = true; });
+        try {
+          await api("/api/answers/prediction", {
+            situation: question.situation,
+            action: question.action,
+            planned_record_id: question.planned_record_id,
+            answer,
+          });
+          box.replaceChildren();
+          const next = question.next;
+          if (answer === "맞아" && next && next.action) {
+            plan(`그럼 ${next.before} 전에 ${talk(next.action)} 해 보는 건 어때?`);
+            say(`그럼 ${next.before} 전에 ${talk(next.action)} 해 볼래?`);
+            askTrial(next.emotion, next.action);
+          } else if (answer === "맞아" && next && next.ask) {
+            plan(`${next.before} 전에 뭘 하면 좋을지 같이 찾아보고 싶어.`);
+            say(`${FEEL_WHEN[next.emotion]} 뭘 하면 좀 나아져?`);
+            askHelps(next.emotion, next.options);
+          } else {
+            say("알려 줘서 고마워.");
+          }
+        } catch (error) {
+          controls.forEach((c) => { c.disabled = false; });
+          showError(error);
+        }
+      });
+      option.className = "btn option";
+      box.append(option);
+    }
+    return;
+  }
+
+  if (question.kind === "helps") {
+    askHelps(question.emotion, question.options);
     return;
   }
 

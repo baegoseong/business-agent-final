@@ -80,7 +80,10 @@ class LoopTest(unittest.TestCase):
     def test_no_new_trial_while_one_is_waiting(self):
         self.service.answer_helps("불안", "먹기", NOW)
         self.service.answer_trial("불안", "먹기", "해 볼게", NOW)
-        self.assertNotEqual(self.save("불안")["decision"]["choice"], DEMO)
+        saved = self.save("불안")
+        self.assertEqual(saved["decision"]["choice"], DEMO)  # 제안은 하지만
+        self.assertIsNone(saved["reaction"]["question"])  # 새 실험은 묻지 않는다.
+        self.assertIsNotNone(saved["decision"]["followup"])
 
     def test_check_on_open(self):
         self.service.answer_helps("우울", "사람 만나기", NOW)
@@ -150,6 +153,65 @@ class ResultTextTest(unittest.TestCase):
         trial = service.answer_trial("불안", "먹기", "해 볼게", NOW)
         self.assertEqual(service.answer_result_text(trial["id"], "좋았어", NOW),
                          {"understood": False, "reason": "off"})
+
+
+class ForeseeTest(unittest.TestCase):
+    """예측하기는 늘 하던 행동과 그 뒤의 기분을 내다본다."""
+
+    def open_with(self, emotion, answers=()):
+        service = PetService(Store(None))
+        for number in (1, 2, 3):
+            service.save_record(fields("발표·시험", "공부", emotion, date=f"2026-11-0{number}",
+                                       reason="시험"), "일기", NOW)
+        service.save_record(fields("발표·시험", date="2026-12-17", planned=True), "다음 주 시험", NOW)
+        for answer in answers:
+            answer(service)
+        return service.open_app(NOW)
+
+    def test_tired_after_every_time(self):
+        opened = self.open_with("피곤")
+        self.assertEqual(opened["decision"]["choice"], "예측하기")
+        self.assertEqual(opened["decision"]["insight"],
+                         "12월 17일에 시험이 있지. 시험이나 발표 때마다 공부를 했는데, 3번 중 3번 그 뒤에 힘들었어.")
+        question = opened["reaction"]["question"]
+        self.assertEqual(question["text"], "이번 시험 때도 공부하다 지칠 것 같아?")
+        self.assertEqual(question["next"]["emotion"], "피곤")
+        self.assertIsNone(question["next"]["action"])
+        self.assertTrue(question["next"]["ask"])
+
+    def test_knows_what_helps_when_tired(self):
+        opened = self.open_with("피곤", [lambda s: s.answer_helps("피곤", "산책·운동", NOW)])
+        self.assertEqual(opened["reaction"]["question"]["next"]["action"], "산책·운동")
+
+    def test_fine_after_every_time(self):
+        opened = self.open_with("편안")
+        self.assertEqual(opened["reaction"]["question"]["text"], "이번 시험 때도 공부하면 괜찮을 것 같아?")
+        self.assertNotIn("next", opened["reaction"]["question"])
+
+
+class SuggestWordsTest(unittest.TestCase):
+    def test_says_why_in_plain_words(self):
+        service = PetService(Store(None))
+        service.store.add_records([
+            {**fields("기타", None, "불안", date="2026-11-01"), "diary": "고민"},
+            {**fields("기타", "산책·운동", "편안", date="2026-11-01"), "diary": "고민"},
+        ])
+        plan = service.save_record(fields("기타", None, "불안", reason="집 고민"), "고민돼", NOW)["decision"]["plan"]
+        self.assertEqual(plan, "산책하면서 생각을 정리해 보는 건 어때? 전에 불안할 때 산책했더니 괜찮아졌잖아. 내가 먼저 해 볼게!")
+
+
+class ActionTextTest(unittest.TestCase):
+    def test_reads_an_action(self):
+        ai = FakeAI(extract={"situation": "기타", "emotion": None, "action": "청소·정리", "time_slot": "밤",
+                             "reason": None, "planned": False})
+        self.assertEqual(PetService(Store(None), ai).read_action("방 정리할래", NOW),
+                         {"understood": True, "action": "청소·정리"})
+
+    def test_other_is_unclear(self):
+        ai = FakeAI(extract={"situation": "기타", "emotion": None, "action": "기타", "time_slot": "밤",
+                             "reason": None, "planned": False})
+        self.assertEqual(PetService(Store(None), ai).read_action("음악 들을래", NOW),
+                         {"understood": False, "reason": "unclear"})
 
 
 class StepsTest(unittest.TestCase):

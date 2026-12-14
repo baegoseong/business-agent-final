@@ -106,6 +106,69 @@ SITUATION_WHEN = {
 FELT = {"기쁨": "기뻤", "편안": "편안했", "불안": "불안했", "우울": "우울했", "짜증": "짜증 났", "피곤": "피곤했"}
 
 
+# 해 보자고 할 때의 말과, 전에 해 본 것을 말할 때의 말
+TRY = {
+    "폰 보기": "잠깐 폰 보면서 머리를 식혀 보는 건 어때?",
+    "눕기·자기": "잠깐 누워서 쉬어 보는 건 어때?",
+    "먹기": "맛있는 거 먹으면서 한숨 돌려 보는 건 어때?",
+    "공부": "할 일을 조금씩 해 보는 건 어때?",
+    "산책·운동": "산책하면서 생각을 정리해 보는 건 어때?",
+    "사람 만나기": "누구랑 이야기 나눠 보는 건 어때?",
+    "쇼핑": "가볍게 구경 다녀오는 건 어때?",
+    "청소·정리": "주변을 정리하면서 마음도 정리해 보는 건 어때?",
+}
+DID = {
+    "폰 보기": "폰 봤더니", "눕기·자기": "누워 있었더니", "먹기": "뭘 먹었더니", "공부": "공부했더니",
+    "산책·운동": "산책했더니", "사람 만나기": "사람을 만났더니", "쇼핑": "구경 다녀왔더니",
+    "청소·정리": "정리했더니",
+}
+# 예측하기: 그 뒤의 기분까지 내다본다.
+DOING = {
+    "폰 보기": "폰 보다가", "눕기·자기": "누워 있다가", "먹기": "먹다가", "공부": "공부하다",
+    "산책·운동": "움직이다가", "사람 만나기": "사람 만나다가", "쇼핑": "쇼핑하다가", "청소·정리": "청소하다가",
+}
+DO_IF = {
+    "폰 보기": "폰 보면", "눕기·자기": "누워 있으면", "먹기": "먹으면", "공부": "공부하면",
+    "산책·운동": "산책하면", "사람 만나기": "사람 만나면", "쇼핑": "쇼핑하면", "청소·정리": "청소하면",
+}
+BECOME = {"피곤": "지칠", "불안": "불안해질", "우울": "우울해질", "짜증": "짜증 날"}
+BEFORE = {"피곤": "지치기", "불안": "불안해지기", "우울": "우울해지기", "짜증": "짜증 나기"}
+NEXT_TIME = {"발표·시험": "이번 시험 때도", "과제": "이번 과제 때도", "일·알바": "이번에 일할 때도",
+             "휴식": "이번에 쉴 때도"}
+EVENT = {"발표·시험": "시험", "과제": "과제", "일·알바": "일", "인간관계": "약속", "휴식": "쉬는 날"}
+
+
+def foresee(target: dict, records: list[dict], answers: list[dict]) -> dict:
+    """예정된 일에 늘 하던 행동과 그 뒤의 기분을 내다본다. 힘들었다면 다음에 무엇을 할지도 정한다."""
+    by_id = {r["id"]: r for r in records}
+    past = [by_id[i] for i in target["pattern"]["record_ids"] if i in by_id]
+    good = sum(r.get("emotion") in GOOD_EMOTIONS for r in past)
+    bad_feels = [r["emotion"] for r in past if r.get("emotion") in BAD_EMOTIONS]
+    bad = len(bad_feels)
+    situation, action = target["situation"], target["action"]
+    planned = by_id.get(target["planned_record_id"])
+    month, day = (int(x) for x in planned["date"].split("-")[1:]) if planned else (None, None)
+    event = EVENT.get(situation, "할 일")
+    head = f"{month}월 {day}일에 {josa(event, '이', '가')} 있지. " if planned else ""
+    habit = f"{SITUATION_WHEN.get(situation, '그럴 때')}마다 {josa(talk(action), '을', '를')} 했는데"
+    when_next = NEXT_TIME.get(situation, "이번에도")
+    if bad > good:
+        feel = max(BAD_EMOTIONS, key=bad_feels.count)
+        row = None if pending_trial(answers) else suggestion(records, answers, feel)
+        return {
+            "mood": "bad",
+            "insight": f"{head}{habit}, {len(past)}번 중 {bad}번 그 뒤에 힘들었어.",
+            "question": f"{when_next} {DOING.get(action, '하다가')} {BECOME[feel]} 것 같아?",
+            "next": {"emotion": feel, "before": BEFORE[feel], "action": row["action"] if row else None,
+                     "ask": not row and not asked_helps(answers, feel) and not pending_trial(answers)},
+        }
+    if good:
+        return {"mood": "good", "insight": f"{head}{habit}, {len(past)}번 중 {good}번 그 뒤에 괜찮았어.",
+                "question": f"{when_next} {DO_IF.get(action, '그러면')} 괜찮을 것 같아?", "next": None}
+    return {"mood": None, "insight": f"{head}{habit}. 벌써 {len(past)}번이야.",
+            "question": f"{when_next} {josa(talk(action), '을', '를')} 할 것 같아?", "next": None}
+
+
 def talk(action: str) -> str:
     return TALK.get(action, action)
 
@@ -148,9 +211,8 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             target = prediction_target(records, answers, record)
             if not target:
                 return False, "", {}
-        return True, (f"{SITUATION_WHEN.get(target['situation'], '그럴 때')}마다 "
-                      f"{josa(talk(target['action']), '을', '를')} 했었지. 벌써 {target['pattern']['days']}번이야."), \
-            {"target": target}
+        ahead = foresee(target, records, answers)
+        return True, ahead["insight"], {"target": target, "foresee": ahead}
 
     if step == "ask_emotion":
         if planned:
@@ -162,7 +224,7 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
         return False, "", {}  # 좋은 기분은 기억하기나 가만히 있기에서 말한다.
 
     if step == "suggest":
-        if emotion not in BAD_EMOTIONS or pending_trial(answers):  # 실험은 한 번에 하나
+        if emotion not in BAD_EMOTIONS:
             return False, "", {}
         row = suggestion(records, answers, emotion)
         if not row:
@@ -174,7 +236,8 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             note = f"{when(emotion)} {josa(action, '을', '를')} 하고 나서 나아진 적이 {row['good']}번 있었어."
         else:
             note = f"{when(emotion)} {josa(action, '이', '가')} 도움이 된다고 했었지."
-        return True, note, {"row": row, "emotion": emotion}
+        # 실험은 한 번에 하나라, 기다리는 실험이 있으면 제안만 하고 [해 볼게]는 묻지 않는다.
+        return True, note, {"row": row, "emotion": emotion, "light": bool(pending_trial(answers))}
 
     if step == "ask_helps":
         if emotion not in BAD_EMOTIONS or suggestion(records, answers, emotion):
@@ -297,9 +360,18 @@ def _plan(step: str, data: dict) -> str:
         if row["conclusion"]:
             return f"알았다. {josa(action, '은', '는')} 별로 도움이 안 됐어. {total}번 중 {row['good']}번만 나아졌거든."
         return f"노트에 적어 둘게. {CONCLUDE_AT - total}번만 더 해 보면 알 것 같아."
+    if step == "predict" and data["foresee"]["mood"] == "bad":
+        return "힘들어지기 전에 미리 챙겨 주고 싶어."
     if step == "suggest":
-        row = data["row"]
-        return f"{josa(talk(row['action']), '은', '는')} 어때? 내가 먼저 해 볼게."
+        row, emotion = data["row"], data["emotion"]
+        action = row["action"]
+        if row["good"]:
+            total = row["good"] + row["bad"]
+            seen = (f"{total}번 중 {row['good']}번" if row["conclusion"] or row["bad"] else "")
+            past = f"전에 {when(emotion)} {DID.get(action, '해 봤더니')} {seen + ' ' if seen else ''}괜찮아졌잖아."
+        else:
+            past = f"네가 {josa(talk(action), '이', '가')} 도움이 된다고 했잖아."
+        return f"{TRY.get(action, '그거 해 보는 건 어때?')} {past} 내가 먼저 해 볼게!"
     if step == "ask_helps":
         return f"{when(data['emotion'])} 뭘 하면 좀 나아지는지 알고 싶어."
     if step == "still" and "welcome" in data:
@@ -308,7 +380,7 @@ def _plan(step: str, data: dict) -> str:
             return "오늘 있었던 일을 들려줄래?"
         return "더 들려줄 게 있으면 언제든 말해 줘." if days == 0 else "그동안 어땠는지 들려줄래?"
     return {
-        "predict": "이번에도 그럴지 궁금해.",
+        "predict": "이번에도 그럴지 궁금해.",  # foresee가 있으면 _plan 위에서 정한다.
         "ask_emotion": "그때 기분이 어땠는지 알고 싶어.",
         "follow": "자주 하던 거, 나도 따라 해 볼게.",
         "remember": "좋았던 이유, 노트에 적어 둘게.",
