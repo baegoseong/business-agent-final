@@ -5,7 +5,7 @@ AI는 고르지 않는다. 단계마다 해당했는지와 그 까닭을 남겨 
 
 from __future__ import annotations
 
-from .constants import BAD_EMOTIONS, GOOD_EMOTIONS
+from .constants import ACTIONS, BAD_EMOTIONS, GOOD_EMOTIONS
 from .experiment import CONCLUDE_AT, HELPED, asked_helps, pending_trial, suggestion
 from .patterns import find_patterns, is_first_situation, latest_good_and_bad, pattern_of
 
@@ -170,11 +170,14 @@ def foresee(target: dict, records: list[dict], answers: list[dict]) -> dict:
             "question": f"{when_next} {josa(talk(action), '을', '를')} 할 것 같아?", "next": None}
 
 
+COUNT = {1: "한", 2: "두", 3: "세"}
+
+
 def talk(action: str) -> str:
-    """말할 때의 행동 이름. 목록에 없는 행동(내가 쓴 말)은 따옴표로 감싼다."""
+    """말할 때의 행동 이름. 목록에 없는 행동은 짧은 이름 그대로, 길면(내가 쓴 말 그대로면) 따옴표로 감싼다."""
     if action in TALK:
         return TALK[action]
-    return f"'{action}'"
+    return action if action in ACTIONS or len(action) <= 12 else f"'{action}'"
 
 
 def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
@@ -353,14 +356,18 @@ def _plan(step: str, data: dict) -> str:
         resolved = data.get("resolved")
         if not resolved:
             return f"{talk(data['trial']['action'])}, 해 보니까 어땠는지 궁금해."
-        row = resolved["row"]
-        action = talk(resolved["trial"]["action"])
+        row, trial = resolved["row"], resolved["trial"]
+        action = talk(trial["action"])
         total = row["good"] + row["bad"]
         if row["conclusion"] == HELPED:
-            return f"알았다! {josa(action, '은', '는')} 도움이 됐어. {total}번 중 {row['good']}번 나아졌거든."
+            return (f"이제 알겠어. {when(trial['emotion'])} {josa(action, '이', '가')} 도움이 돼. "
+                    f"{total}번 중 {row['good']}번 나아졌거든.")
         if row["conclusion"]:
-            return f"알았다. {josa(action, '은', '는')} 별로 도움이 안 됐어. {total}번 중 {row['good']}번만 나아졌거든."
-        return f"노트에 적어 둘게. {CONCLUDE_AT - total}번만 더 해 보면 알 것 같아."
+            return (f"이제 알겠어. {when(trial['emotion'])} {josa(action, '은', '는')} 별로 도움이 안 돼. "
+                    f"{total}번 중 {row['good']}번만 나아졌거든.")
+        felt = "해 보니 조금 나아졌어." if resolved["outcome"] == "good" else "해 봤는데 그대로였어."
+        left = CONCLUDE_AT - total
+        return f"{felt} {COUNT[left] + ' ' if left in COUNT else left}번만 더 해 보면 알 것 같아."
     if step == "predict":
         ahead = data["foresee"]
         if ahead["mood"] == "bad":
@@ -522,7 +529,7 @@ def _followup(answers: list[dict]) -> dict | None:
     trial = pending_trial(answers)
     if trial is None:
         return None
-    return {"kind": "result", "text": f"참, 지난번에 {talk(trial['action'])} 해 보기로 했지? 어땠어?",
+    return {"kind": "result", "text": f"참, 지난번에 {josa(talk(trial['action']), '을', '를')} 해 보기로 했었지. 어땠더라?",
             "trial_id": trial["id"], "action": trial["action"], "emotion": trial["emotion"],
             "options": list(RESULT_ANSWERS)}
 

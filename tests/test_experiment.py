@@ -66,7 +66,7 @@ class LoopTest(unittest.TestCase):
         self.assertEqual(done["decision"]["choice"], CHECK)
         self.assertIsNone(done["reaction"]["question"])
         self.assertEqual(done["reaction"]["pose"], "눕기·자기")
-        self.assertIn("2번만 더", done["decision"]["plan"])
+        self.assertIn("두 번만 더", done["decision"]["plan"])
         self.assertIsNone(self.service.experiment_notebook()["pending"])
 
     def test_today_comes_first(self):
@@ -75,7 +75,7 @@ class LoopTest(unittest.TestCase):
         saved = self.service.save_record(values, "강아지를 보고 만지니까 행복해졌다", NOW)
         self.assertEqual(saved["decision"]["choice"], "기억하기")
         self.assertIn("강아지를 만져서", saved["decision"]["insight"])
-        self.assertEqual(saved["decision"]["followup"]["text"], "참, 지난번에 눕기 해 보기로 했지? 어땠어?")
+        self.assertEqual(saved["decision"]["followup"]["text"], "참, 지난번에 눕기를 해 보기로 했었지. 어땠더라?")
 
     def test_no_new_trial_while_one_is_waiting(self):
         self.service.answer_helps("불안", "먹기", NOW)
@@ -248,6 +248,13 @@ class ActionTextTest(unittest.TestCase):
                              "reason": None, "planned": False})
         self.assertEqual(PetService(Store(None), ai).read_action("노래방 가서 스트레스 풀래!", NOW),
                          {"understood": True, "action": "노래방 가서 스트레스 풀래", "own": True})
+
+    def test_short_name_from_the_ai(self):
+        """AI가 붙인 짧은 이름이 있으면 그것을 쓴다."""
+        ai = FakeAI(extract={"scenes": [{"situation": "기타", "emotion": None, "action": "기타", "time_slot": "밤",
+                                         "reason": None, "planned": False, "what": "노래방 가기"}]})
+        self.assertEqual(PetService(Store(None), ai).read_action("이번에는 노래방에 가서 스트레스를 풀어야겠어", NOW),
+                         {"understood": True, "action": "노래방 가기", "own": True})
 
     def test_nothing_to_do_is_unclear(self):
         ai = FakeAI(extract={"situation": "기타", "emotion": None, "action": None, "time_slot": "밤",

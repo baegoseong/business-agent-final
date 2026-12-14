@@ -8,6 +8,16 @@ from .ai_client import AIError
 from .constants import ACTIONS, EMOTIONS, MAX_SCENES, SITUATIONS, TIME_SLOTS
 from .records import clean_line, clean_quote, time_slot_of
 
+WHAT_MAX = 12  # 한 일의 짧은 이름
+
+
+def clean_what(value) -> str | None:
+    """AI가 붙인 한 일의 짧은 이름. 12자 이하의 글만 남긴다."""
+    if not isinstance(value, str):
+        return None
+    words = value.strip().rstrip(" .!~…")
+    return words if 0 < len(words) <= WHAT_MAX else None
+
 
 def sanitize_extraction(raw) -> dict:
     """AI가 준 값에서 목록 안의 값만 남긴다. 항상 6개 항목을 돌려준다."""
@@ -37,12 +47,13 @@ def sanitize_scenes(raw) -> list[dict]:
         items = [data]
 
     scenes = [
-        {**sanitize_extraction(item), "line": clean_line(item.get("line")), "quote": item.get("quote")}
+        {**sanitize_extraction(item), "line": clean_line(item.get("line")), "quote": item.get("quote"),
+         "what": clean_what(item.get("what"))}
         for item in items if isinstance(item, dict)
     ]
     # 감정도 행동도 없고 예정도 아닌 장면은 펫이 따라 할 것이 없다.
     useful = [s for s in scenes if s["emotion"] or s["action"] or s["planned"]]
-    kept = useful or scenes[-1:] or [{**sanitize_extraction({}), "line": None, "quote": None}]
+    kept = useful or scenes[-1:] or [{**sanitize_extraction({}), "line": None, "quote": None, "what": None}]
     return kept[-MAX_SCENES:]
 
 
@@ -71,7 +82,7 @@ def extract_fields(diary: str, ai, now: datetime) -> dict:
         scene["quote"] = clean_quote(scene["quote"], diary)
         if scene["time_slot"] is None:
             scene["time_slot"] = time_slot_of(now.hour)
-    fields = {k: v for k, v in scenes[main_index(scenes)].items() if k not in ("line", "quote")}
+    fields = {k: v for k, v in scenes[main_index(scenes)].items() if k not in ("line", "quote", "what")}
     return {
         "source": "ai" if isinstance(raw, dict) else "manual",
         "fields": fields,

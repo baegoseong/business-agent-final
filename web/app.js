@@ -46,8 +46,9 @@ const ACTION_WORDS = {
 };
 // 펫이 말할 때 쓰는 이름(단추에는 목록 이름을 그대로 쓴다).
 const TALK = { "눕기·자기": "눕기", "산책·운동": "산책", "청소·정리": "청소", "기타": "그거" };
-// 목록에 없는 행동(내가 쓴 말)은 따옴표로 감싼다.
-const talk = (action) => TALK[action] || (ACTION_WORDS[action] ? action : `'${action}'`);
+// 목록에 없는 행동은 짧은 이름 그대로, 길면(내가 쓴 말 그대로면) 따옴표로 감싼다.
+const talk = (action) => TALK[action] || (ACTION_WORDS[action] || action.length <= 12 ? action : `'${action}'`);
+const COUNT = { 1: "한", 2: "두", 3: "세" };
 const OFF_MESSAGE = "AI 설정이 없어 일기를 저장할 수 없어요. .env에 OPENROUTER_API_KEY와 OPENROUTER_MODEL(무료 :free 모델만)을 적고 서버를 다시 켜 주세요.";
 
 const state = {
@@ -666,11 +667,11 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     await api("/api/answers/trial", { emotion, action, answer });
     box.replaceChildren();
     if (answer === "해 볼게") {
-      plan(`좋아, ${talk(action)} 해 보기로 했지! 다음에 어땠는지 꼭 물어볼게.`);
-      say("좋아! 해 보고 알려 줘.");
+      plan(`이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
+      say("한번 해 보자!");
     } else {
-      plan(`알겠어, ${josa(talk(action), "은", "는")} 이번엔 빼 둘게.`);
-      say("알겠어. 다른 걸 찾아볼게.");
+      plan(`${josa(talk(action), "은", "는")} 이번엔 안 하기로 했어.`);
+      say("다른 게 더 끌려.");
     }
   };
   const askTrial = (emotion, action) => {
@@ -694,12 +695,12 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       await api("/api/answers/helps", { emotion, action });
       if (action === null) {
         box.replaceChildren();
-        plan("괜찮아. 일기가 쌓이면 뭘 했을 때 나아졌는지 내가 찾아볼게.");
-        say("괜찮아. 같이 알아보자.");
+        plan("뭘 하면 나아지는지 아직 잘 모르겠어. 일기를 쓰다 보면 알게 되겠지.");
+        say("천천히 알아보자.");
         return;
       }
-      plan(`${josa(talk(action), "이", "가")} 도움이 될 것 같구나. 기억해 둘게.`);
-      say(`${talk(action)}, 지금 해 볼래?`);
+      plan(`${FEEL_WHEN[emotion]} ${josa(talk(action), "이", "가")} 도움이 될 것 같아.`);
+      say(`${talk(action)}, 지금 해 볼까?`);
       askTrial(emotion, action);
     };
     choices([...options.map((action) => [action, action]), ["잘 모르겠어", null]], picked);
@@ -716,16 +717,16 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     // [맞아] 또는 같은 뜻의 글 다음: 힘들었던 적이 더 많으면 해 볼 행동으로 잇는다.
     const afterSame = () => {
       if (next && next.action) {
-        plan(`그럼 ${next.before} 전에 ${talk(next.action)} 해 보는 건 어때?`);
-        say(`${next.before} 전에 ${talk(next.action)} 해 볼까?`);
+        plan(`그럼 ${next.before} 전에 ${josa(talk(next.action), "을", "를")} 해 볼까?`);
+        say(`${talk(next.action)}부터 해 볼까?`);
         askTrial(next.emotion, next.action);
       } else if (next && next.ask) {
-        plan(`${next.before} 전에 뭘 하면 좋을지 같이 찾아보고 싶어.`);
+        plan(`${next.before} 전에 뭘 하면 좋을지 찾아보고 싶어.`);
         say(`${FEEL_WHEN[next.emotion]} 뭘 하면 좀 나아지더라…?`);
         askHelps(next.emotion, next.options);
       } else {
         box.replaceChildren();
-        plan("그렇구나. 다음 일기에서 어땠는지 볼게.");
+        plan("이번에도 그렇게 될 것 같아.");
         say("이번에도 그렇겠지.");
       }
     };
@@ -754,11 +755,11 @@ function renderQuestion(question, box = $("#question"), followup = false) {
         afterSame();
       } else if (result.trial) {
         box.replaceChildren();
-        plan(`좋아, 이번엔 ${talk(result.action)} 해 보는구나! 다음에 어땠는지 물어볼게.`);
+        plan(`이번엔 ${josa(talk(result.action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
         say("이번엔 다르게 해 보자!");
       } else {
         box.replaceChildren();
-        plan(`이번엔 ${talk(result.action)}. 다음 일기에서 어땠는지 볼게.`);
+        plan(`이번엔 ${josa(talk(result.action), "을", "를")} 해 볼 생각이야.`);
         say("이번엔 다르게 해 보자!");
       }
       return true;
@@ -775,20 +776,22 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     const showResult = (result) => {
       box.replaceChildren();
       if (result.outcome === "none") {
-        plan("괜찮아, 다음에 또 해 보자.");
-        say("괜찮아. 다음에 해 보자.");
+        plan("이번엔 못 해 봤어. 다음엔 해 볼 수 있겠지.");
+        say("다음엔 꼭 해 보자.");
         return;
       }
-      const name = josa(talk(result.action), "은", "는");
+      const name = talk(result.action);
+      const when = FEEL_WHEN[result.emotion];
       const total = result.good + result.bad;
+      const felt = result.outcome === "good" ? "해 보니 조금 나아졌어." : "해 봤는데 그대로였어.";
       if (result.conclusion === "도움이 됐다") {
-        plan(`알았다! ${name} 도움이 됐어. ${total}번 중 ${result.good}번 나아졌거든.`);
+        plan(`이제 알겠어. ${when} ${josa(name, "이", "가")} 도움이 돼. ${total}번 중 ${result.good}번 나아졌거든.`);
       } else if (result.conclusion) {
-        plan(`알았다. ${name} 별로 도움이 안 됐어. ${total}번 중 ${result.good}번만 나아졌거든.`);
+        plan(`이제 알겠어. ${when} ${josa(name, "은", "는")} 별로 도움이 안 돼. ${total}번 중 ${result.good}번만 나아졌거든.`);
       } else {
-        plan(`노트에 적어 둘게. ${result.left}번만 더 해 보면 알 것 같아.`);
+        plan(`${felt} ${COUNT[result.left] ? `${COUNT[result.left]} ` : result.left}번만 더 해 보면 알 것 같아.`);
       }
-      say(result.outcome === "good" ? "나아졌구나! 적어 둘게." : "그대로였구나. 적어 둘게.");
+      say(result.outcome === "good" ? "해 보길 잘했다!" : "다른 걸 해 볼까?");
     };
     choices([["나아졌어", "나아졌어"], ["그대로였어", "그대로였어"], ["못 했어", "못 했어"]], async (answer) => {
       showResult(await api("/api/answers/result", { trial_id: question.trial_id, answer }));

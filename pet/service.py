@@ -179,6 +179,12 @@ class PetService:
             raise ValueError("trial_id: 결과를 기다리는 실험이 아니에요.")
         return trial
 
+    @staticmethod
+    def _own_name(result: dict, text: str) -> str | None:
+        scenes = result.get("scenes") or []
+        what = scenes[main_index(scenes)].get("what") if scenes else None
+        return clean_action(what) or clean_action(text)
+
     def read_action(self, text: str, now: datetime) -> dict:
         """해 볼 행동을 글로 답하면 AI가 행동 목록에서 가장 가까운 것을 읽는다."""
         if not isinstance(text, str) or not text.strip():
@@ -191,8 +197,8 @@ class PetService:
             return {"understood": False, "reason": "unclear"}
         if action in TRIABLE:
             return {"understood": True, "action": action, "own": False}
-        # 목록에 없는 행동(노래방 등)은 내가 쓴 말 그대로 받는다.
-        own = clean_action(text)
+        # 목록에 없는 행동(노래방 등)은 AI가 붙인 짧은 이름, 없으면 내가 쓴 말 그대로 받는다.
+        own = self._own_name(result, text)
         if own is None:
             return {"understood": False, "reason": "too_long"}
         return {"understood": True, "action": own, "own": True}
@@ -264,8 +270,8 @@ class PetService:
         mine = result["fields"]["action"]
         if mine is None:
             return {"understood": False, "reason": "unclear"}
-        if mine == "기타":  # 목록에 없는 행동은 내가 쓴 말 그대로
-            mine = clean_action(text)
+        if mine == "기타":  # 목록에 없는 행동은 짧은 이름, 없으면 내가 쓴 말 그대로
+            mine = self._own_name(result, text)
             if mine is None:
                 return {"understood": False, "reason": "too_long"}
         answer = PREDICTION_ANSWERS[0] if mine == action else PREDICTION_ANSWERS[1]
