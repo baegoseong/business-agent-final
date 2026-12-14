@@ -43,9 +43,10 @@ class LoopTest(unittest.TestCase):
             self.assertEqual(offered["reaction"]["question"]["kind"], "trial")
             self.service.answer_trial("불안", "산책·운동", "해 볼게", NOW)
 
+            # 오늘 일기에 먼저 반응하고, 기다리는 실험은 덧붙여 묻는다.
             asked = self.save("기쁨", situation="휴식")
-            self.assertEqual(asked["decision"]["choice"], CHECK)
-            question = asked["reaction"]["question"]
+            self.assertNotEqual(asked["decision"]["choice"], CHECK)
+            question = asked["decision"]["followup"]
             self.assertEqual(question["kind"], "result")
             result = self.service.answer_result(question["trial_id"], outcome, NOW)
 
@@ -67,6 +68,19 @@ class LoopTest(unittest.TestCase):
         self.assertEqual(done["reaction"]["pose"], "눕기·자기")
         self.assertIn("2번만 더", done["decision"]["plan"])
         self.assertIsNone(self.service.experiment_notebook()["pending"])
+
+    def test_today_comes_first(self):
+        self.service.answer_trial("불안", "눕기·자기", "해 볼게", NOW)
+        values = fields("휴식", "기타", "기쁨", reason="강아지를 만져서")
+        saved = self.service.save_record(values, "강아지를 보고 만지니까 행복해졌다", NOW)
+        self.assertEqual(saved["decision"]["choice"], "기억하기")
+        self.assertIn("강아지를 만져서", saved["decision"]["insight"])
+        self.assertEqual(saved["decision"]["followup"]["text"], "참, 지난번에 눕기 해 보기로 했지? 어땠어?")
+
+    def test_no_new_trial_while_one_is_waiting(self):
+        self.service.answer_helps("불안", "먹기", NOW)
+        self.service.answer_trial("불안", "먹기", "해 볼게", NOW)
+        self.assertNotEqual(self.save("불안")["decision"]["choice"], DEMO)
 
     def test_check_on_open(self):
         self.service.answer_helps("우울", "사람 만나기", NOW)
@@ -102,6 +116,40 @@ class LoopTest(unittest.TestCase):
             self.service.answer_trial("불안", "먹기", "응", NOW)
         with self.assertRaises(ValueError):
             self.service.answer_result("a99", "나아졌어", NOW)
+
+
+class ResultTextTest(unittest.TestCase):
+    """요구 36: 결과를 글로 답하면 AI가 기분을 읽는다."""
+
+    def service(self, emotion):
+        ai = FakeAI(extract={"situation": "기타", "emotion": emotion, "action": None, "time_slot": "밤",
+                             "reason": None, "planned": False})
+        service = PetService(Store(None), ai)
+        trial = service.answer_trial("불안", "눕기·자기", "해 볼게", NOW)
+        return service, trial["id"]
+
+    def test_good_feeling_means_it_helped(self):
+        service, trial_id = self.service("편안")
+        result = service.answer_result_text(trial_id, "30분 누워 있었더니 좀 괜찮아졌어", NOW)
+        self.assertEqual((result["understood"], result["outcome"]), (True, "good"))
+        saved = [a for a in service.store.answers if a["kind"] == "result"]
+        self.assertEqual(saved[0]["text"], "30분 누워 있었더니 좀 괜찮아졌어")
+
+    def test_bad_feeling_means_it_did_not(self):
+        service, trial_id = self.service("피곤")
+        self.assertEqual(service.answer_result_text(trial_id, "누워도 계속 피곤했어", NOW)["outcome"], "bad")
+
+    def test_unclear_asks_for_a_button(self):
+        service, trial_id = self.service(None)
+        self.assertEqual(service.answer_result_text(trial_id, "음", NOW),
+                         {"understood": False, "reason": "unclear"})
+        self.assertIsNotNone(service.experiment_notebook()["pending"])
+
+    def test_without_ai(self):
+        service = PetService(Store(None))
+        trial = service.answer_trial("불안", "먹기", "해 볼게", NOW)
+        self.assertEqual(service.answer_result_text(trial["id"], "좋았어", NOW),
+                         {"understood": False, "reason": "off"})
 
 
 class StepsTest(unittest.TestCase):

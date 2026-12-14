@@ -280,6 +280,7 @@ function setRoom(scenes, result, fresh) {
   state.planNote = null;
   renderRoomView();
   renderQuestion(result ? result.reaction.question : null);
+  renderFollowup(result ? result.decision.followup : null);
   renderEvidence();
 }
 
@@ -521,7 +522,7 @@ function renderFlow(basis, decision) {
     now.append(el("span", [
       basis.planned ? `${basis.situation}을 앞두고` : situationWhen(basis.situation),
       basis.emotion ? `기분 ${basis.emotion}` : "기분은 아직 몰라요",
-      basis.planned ? null : `한 일 ${basis.action || "없음"}`,
+      basis.planned ? null : `한 일 ${{ 기타: "그 밖의 일", undefined: "없음", null: "없음" }[basis.action] || basis.action}`,
     ].filter(Boolean).join(", "), "flow-facts"));
   }
   $("#flow-insight").textContent = decision.insight;
@@ -567,8 +568,15 @@ async function showSaved(result) {
   await playScenes();
 }
 
-function renderQuestion(question) {
-  const box = $("#question");
+// 일기를 저장했을 때 덧붙여 묻는 기다리는 실험. 답하면 이 칸 안에 결과를 적는다.
+function renderFollowup(question) {
+  $("#followup").hidden = !question;
+  $("#followup-note").hidden = true;
+  renderQuestion(question, $("#followup-question"), true);
+  if (question) $("#followup-text").textContent = question.text;
+}
+
+function renderQuestion(question, box = $("#question"), followup = false) {
   box.replaceChildren();
   if (!question) return;
 
@@ -624,7 +632,9 @@ function renderQuestion(question) {
     });
   };
   // 답한 뒤 펫이 새로 정한 것. 다시 그려도 남도록 state에 둔다.
-  const plan = (text) => { state.planNote = text; };
+  const plan = followup
+    ? (text) => { $("#followup-note").textContent = text; $("#followup-note").hidden = false; }
+    : (text) => { state.planNote = text; };
 
   const askTrial = (emotion, action) => choices([["해 볼게", "해 볼게"], ["다른 걸 할래", "다른 걸 할래"]], async (answer) => {
     await api("/api/answers/trial", { emotion, action, answer });
@@ -662,8 +672,7 @@ function renderQuestion(question) {
   }
 
   if (question.kind === "result") {
-    choices([["나아졌어", "나아졌어"], ["그대로였어", "그대로였어"], ["못 했어", "못 했어"]], async (answer) => {
-      const result = await api("/api/answers/result", { trial_id: question.trial_id, answer });
+    const showResult = (result) => {
       box.replaceChildren();
       if (result.outcome === "none") {
         plan("괜찮아, 다음에 또 해 보자.");
@@ -680,7 +689,44 @@ function renderQuestion(question) {
         plan(`노트에 적어 둘게. ${result.left}번만 더 해 보면 알 것 같아.`);
       }
       say(result.outcome === "good" ? "나아졌구나! 적어 둘게." : "그대로였구나. 적어 둘게.");
+    };
+    choices([["나아졌어", "나아졌어"], ["그대로였어", "그대로였어"], ["못 했어", "못 했어"]], async (answer) => {
+      showResult(await api("/api/answers/result", { trial_id: question.trial_id, answer }));
     });
+    // 단추 말고 글로도 답한다. 글에서 기분을 AI가 읽는다.
+    if (state.aiEnabled) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "또는 어땠는지 글로 써 줘";
+      input.setAttribute("aria-label", "어땠는지 글로 답하기");
+      const send = async () => {
+        const text = input.value.trim();
+        if (!text || input.disabled) return;
+        showError(null);
+        input.disabled = true;
+        reply.disabled = true;
+        try {
+          const result = await api("/api/answers/result-text", { trial_id: question.trial_id, text });
+          if (result.understood) {
+            showResult(result);
+            return;
+          }
+          say(result.reason === "unclear" ? "음, 잘 모르겠어. 단추로 골라 줄래?" : "지금은 못 알아들었어. 단추로 골라 줄래?");
+        } catch (error) {
+          showError(error);
+        }
+        input.disabled = false;
+        reply.disabled = false;
+      };
+      const reply = button("답하기", send);
+      reply.className = "btn";
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.isComposing) send();
+      });
+      const row = el("div", null, "answer-row");
+      row.append(input, reply);
+      box.append(row, el("p", "글로 답하면 기분을 알아들으려고 AI에게 보내요.", "sub"));
+    }
     return;
   }
 

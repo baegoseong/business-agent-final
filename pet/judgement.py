@@ -127,6 +127,9 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             trial = resolved["trial"]
             return True, f"{talk(trial['action'])} 해 보기로 했었지. 그 결과가 들어왔어.", {"resolved": resolved}
         trial = pending_trial(answers)
+        if trial and ctx["trigger"] == "save":
+            # 일기를 저장하면 오늘 일기에 먼저 반응하고, 기다리는 실험은 덧붙여 묻는다.
+            return False, f"참, {talk(trial['action'])} 해 보기로 한 게 남았지. 그건 따로 물어볼게.", {}
         if trial:
             return True, (f"{when(trial['emotion'])} {talk(trial['action'])} 해 보기로 했었지. "
                           "아직 어땠는지 못 들었어."), {"trial": trial}
@@ -159,7 +162,7 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
         return False, "", {}  # 좋은 기분은 기억하기나 가만히 있기에서 말한다.
 
     if step == "suggest":
-        if emotion not in BAD_EMOTIONS:
+        if emotion not in BAD_EMOTIONS or pending_trial(answers):  # 실험은 한 번에 하나
             return False, "", {}
         row = suggestion(records, answers, emotion)
         if not row:
@@ -359,6 +362,18 @@ def open_candidates(records: list[dict], answers: list[dict], today: str, time_s
                  today=today, time_slot=time_slot, resolved=None)[0]
 
 
+def _followup(answers: list[dict]) -> dict | None:
+    """일기를 저장했을 때 덧붙여 묻는 기다리는 실험."""
+    from .experiment import RESULT_ANSWERS
+
+    trial = pending_trial(answers)
+    if trial is None:
+        return None
+    return {"kind": "result", "text": f"참, 지난번에 {talk(trial['action'])} 해 보기로 했지? 어땠어?",
+            "trial_id": trial["id"], "action": trial["action"], "emotion": trial["emotion"],
+            "options": list(RESULT_ANSWERS)}
+
+
 def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record: dict | None = None,
           today: str | None = None, time_slot: str | None = None, resolved: dict | None = None) -> dict:
     """정해 둔 순서로 살피기 → 처음 해당하는 것 고르기 → 반응 만들기. 파일은 쓰지 않는다.
@@ -377,6 +392,7 @@ def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record:
         "choice": choice, "decided_by": "agent", "reason": f"{note} {_then(step, data)}",
         "step": step, "insight": data.get("insight") or note.removeprefix("근데 "), "plan": plan, "then": _then(step, data), "steps": looked,
         "welcome": data.get("welcome"),
+        "followup": _followup(answers) if trigger == "save" and step != "check" else None,
     }
     reaction = build_reaction(
         choice, records, answers, trigger=trigger, new_record=new_record, today=today,

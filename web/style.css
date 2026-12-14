@@ -248,6 +248,11 @@ nav { display: flex; gap: 18px; }
 #flow-plan { padding: 10px 14px; background: var(--talk); border: 3px solid var(--talk-edge); border-radius: var(--hand-box); font-size: 1.02rem; }
 .flow .question { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
 #flow-write { margin-top: 12px; }
+.followup { margin-top: 14px; padding: 10px 14px; border: 2px dashed var(--talk-edge); border-radius: var(--hand-box); }
+.followup > p { margin: 0 0 6px; }
+#followup-note { margin-top: 8px; font-weight: 600; }
+.answer-row { display: flex; gap: 8px; width: 100%; }
+.answer-row input { flex: 1; min-width: 0; }
 
 /* 펫의 속마음: 접어 둔다 */
 .thinking { margin-top: 4px; padding: 8px 14px; border: 2px dashed var(--edge-deep); border-radius: 16px; }

@@ -126,10 +126,11 @@ class PetService:
         outcome = "good" if record["emotion"] in GOOD_EMOTIONS else "bad"
         return self._add_result(trial, outcome, record["id"], now)
 
-    def _add_result(self, trial: dict, outcome: str, record_id: str | None, now: datetime) -> dict:
+    def _add_result(self, trial: dict, outcome: str, record_id: str | None, now: datetime,
+                    text: str | None = None) -> dict:
         self.store.add_answer({
             "kind": "result", "trial_id": trial["id"], "outcome": outcome, "record_id": record_id,
-            "after_seq": self.store.last_seq, "at": _stamp(now),
+            "text": text, "after_seq": self.store.last_seq, "at": _stamp(now),
         })
         answers = self.store.answers
         row = next((r for r in notebook(self.store.records, answers)[trial["emotion"]]
@@ -163,15 +164,34 @@ class PetService:
                                           "answer": answer, "after_seq": self.store.last_seq,
                                           "at": _stamp(now)})
 
-    def answer_result(self, trial_id: str, answer: str, now: datetime) -> dict:
-        """기다리는 실험에 [나아졌어] [그대로였어] [못 했어]로 답한다."""
+    def _waiting(self, trial_id: str) -> dict:
+        trial = pending_trial(self.store.answers)
+        if trial is None or trial["id"] != trial_id:
+            raise ValueError("trial_id: 결과를 기다리는 실험이 아니에요.")
+        return trial
+
+    def answer_result_text(self, trial_id: str, text: str, now: datetime) -> dict:
+        """기다리는 실험에 글로 답한다. AI가 글에서 기분을 읽어 나아졌는지 정한다."""
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text(답): 어땠는지 써 주세요.")
+        self._waiting(trial_id)  # 답할 수 없는 실험이면 AI를 부르지 않는다.
+        result = self.extract(text.strip(), now)
+        if result["source"] != "ai":
+            return {"understood": False, "reason": "off" if self.ai is None else "failed"}
+        emotion = result["fields"]["emotion"]
+        if emotion is None:
+            return {"understood": False, "reason": "unclear"}
+        answer = RESULT_GOOD if emotion in GOOD_EMOTIONS else RESULT_BAD
+        return {"understood": True, "emotion": emotion,
+                **self.answer_result(trial_id, answer, now, text=text.strip())}
+
+    def answer_result(self, trial_id: str, answer: str, now: datetime, text: str | None = None) -> dict:
+        """기다리는 실험에 [나아졌어] [그대로였어] [못 했어]로 답한다. text는 글로 답한 내용."""
         self._check_choice("answer(답)", answer, RESULT_ANSWERS)
         with self._lock:
-            trial = pending_trial(self.store.answers)
-            if trial is None or trial["id"] != trial_id:
-                raise ValueError("trial_id: 결과를 기다리는 실험이 아니에요.")
+            trial = self._waiting(trial_id)
             outcome = {RESULT_GOOD: "good", RESULT_BAD: "bad"}.get(answer, "none")
-            resolved = self._add_result(trial, outcome, None, now)
+            resolved = self._add_result(trial, outcome, None, now, text)
             row = resolved["row"]
             return {"outcome": outcome, "conclusion": row["conclusion"] if row else None,
                     "good": row["good"] if row else 0, "bad": row["bad"] if row else 0,
