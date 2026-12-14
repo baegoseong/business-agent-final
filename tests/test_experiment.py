@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from pet.service import PetService
 from pet.store import Store
@@ -136,6 +136,49 @@ class SamePetDifferentNotebookTest(unittest.TestCase):
         values = fields("과제", None, "불안", reason="마감")
         self.assertEqual(quiet.save_record(dict(values), "일기", NOW)["decision"]["choice"], IDLE)
         self.assertEqual(told.save_record(dict(values), "일기", NOW)["decision"]["choice"], DEMO)
+
+
+class WelcomeTest(unittest.TestCase):
+    """앱을 열었는데 할 일이 없으면 며칠 만에 왔는지 말하고 지난번에 기억해 둔 것을 짚는다."""
+
+    def open_after(self, days, **values):
+        service = PetService(Store(None))
+        record = fields("기타", None, "기쁨", date="2026-11-29", reason="방 구조가 마음에 들어서")
+        record.update(values)
+        service.save_record(record, "일기", NOW)
+        return service.open_app(datetime(2026, 11, 29) + timedelta(days=days, hours=14))
+
+    def test_days_later(self):
+        opened = self.open_after(4)
+        decision = opened["decision"]
+        self.assertEqual(decision["choice"], IDLE)
+        self.assertEqual(decision["welcome"], {"days": 4, "date": "2026-11-29"})
+        self.assertEqual(decision["insight"], "지난번엔 방 구조가 마음에 들어서 기분이 좋았지.")
+        self.assertEqual(decision["plan"], "그동안 어땠는지 들려줄래?")
+        self.assertEqual(opened["reaction"]["speech"], "오랜만이야! 잘 지냈어?")
+        self.assertEqual(opened["reaction"]["expression"], "기쁨")
+        self.assertIn("4일 만에 왔네.", [s["note"] for s in decision["steps"]])
+
+    def test_same_day(self):
+        decision = self.open_after(0)["decision"]
+        self.assertEqual(decision["welcome"]["days"], 0)
+        self.assertEqual(decision["plan"], "더 들려줄 게 있으면 언제든 말해 줘.")
+
+    def test_bad_feeling_without_reason(self):
+        decision = self.open_after(2, emotion="불안", reason=None)["decision"]
+        self.assertEqual(decision["insight"], "지난번엔 불안했지.")
+
+    def test_first_time(self):
+        opened = PetService(Store(None)).open_app(NOW)
+        self.assertEqual(opened["decision"]["welcome"], {"days": None, "date": None})
+        self.assertEqual(opened["reaction"]["speech"], "안녕! 반가워.")
+
+    def test_something_to_do_comes_first(self):
+        service = PetService(Store(None))
+        service.answer_trial("불안", "먹기", "해 볼게", NOW)
+        decision = service.open_app(NOW)["decision"]
+        self.assertEqual(decision["choice"], CHECK)
+        self.assertIsNone(decision["welcome"])
 
 
 class ApiTest(unittest.TestCase):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .experiment import RESULT_ANSWERS, TRIAL_ANSWERS, TRIABLE, pending_trial, suggestion
-from .judgement import josa, open_prediction_target, prediction_target, talk, when as feeling_when
+from .judgement import WELCOME_SPEECH, josa, open_prediction_target, prediction_target, talk, when as feeling_when
 from .patterns import find_patterns, latest_good_and_bad, pattern_of
 from .records import pose_of
 
@@ -172,6 +172,11 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
         return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았구나! 기억해 둘게.")
 
     if choice == "가만히 있기":
+        welcome = data.get("welcome")
+        if trigger == "open" and welcome:
+            days = welcome["days"]
+            speech = "오랜만이야! 잘 지냈어?" if days and days >= 2 else WELCOME_SPEECH[days]
+            return _reaction(choice, "기본", "기쁨", speech)
         speech = OPEN_SPEECH if trigger == "open" else STILL_SPEECH
         return _reaction(choice, "기본", new_emotion, speech)
 

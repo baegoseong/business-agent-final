@@ -247,6 +247,7 @@ nav { display: flex; gap: 18px; }
 #flow-insight { font-size: 1.02rem; }
 #flow-plan { padding: 10px 14px; background: var(--talk); border: 3px solid var(--talk-edge); border-radius: var(--hand-box); font-size: 1.02rem; }
 .flow .question { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+#flow-write { margin-top: 12px; }
 
 /* 펫의 속마음: 접어 둔다 */
 .thinking { margin-top: 4px; padding: 8px 14px; border: 2px dashed var(--edge-deep); border-radius: 16px; }

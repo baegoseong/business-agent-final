@@ -184,7 +184,7 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
         if ctx["trigger"] == "open":
             found = find_patterns(records, ctx["time_slot"])
             if not found:
-                return False, "", {}
+                return False, ("이 시간에 자주 하던 것도 아직 없어." if records else ""), {}
             pattern = found[0]
             note = f"이 시간엔 {josa(talk(pattern['action']), '을', '를')} 자주 했지. 벌써 {pattern['days']}번이야."
         else:
@@ -214,10 +214,43 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             return False, "", {}
         return True, f"왜 {FELT[emotion]}는지는 안 적혀 있네.", {}
 
+    if ctx["trigger"] == "open":
+        return (True, *_welcome(records, ctx["today"]))
     if emotion in GOOD_EMOTIONS:
         return True, "오늘은 기분 좋은 날이네.", {}
     return True, "지금은 더 할 게 없어 보여.", {}
 
+
+def _last_record(records: list[dict], today: str) -> dict | None:
+    """오늘까지 겪은 장면 가운데 가장 최근 것."""
+    past = [r for r in records if not r.get("planned") and r["date"] <= today]
+    return max(past, key=lambda r: (r["date"], r.get("seq", 0))) if past else None
+
+
+def _remembered(record: dict) -> str:
+    """지난 일기에서 기억해 둔 것 한 문장."""
+    emotion, reason = record.get("emotion"), (record.get("reason") or "").strip().rstrip(".")
+    if emotion is None:
+        return "지난번 일기엔 기분이 안 적혀 있었어."
+    if not reason:
+        return f"지난번엔 {FELT[emotion]}지."
+    clause = reason if reason.endswith(("서", "때문에", "덕분에")) else f"'{reason}' 때문에"
+    if emotion in GOOD_EMOTIONS:
+        return f"지난번엔 {clause} 기분이 좋았지."
+    return f"지난번엔 {clause} {FELT[emotion]}지."
+
+
+def _welcome(records: list[dict], today: str) -> tuple[str, dict]:
+    """앱을 열었는데 할 일이 없을 때: 며칠 만에 왔는지와 지난번에 기억해 둔 것."""
+    from datetime import date
+
+    last = _last_record(records, today)
+    if last is None:
+        return "처음 만났네.", {"welcome": {"days": None, "date": None},
+                                "insight": "아직 네 이야기를 하나도 못 들었어."}
+    days = (date.fromisoformat(today) - date.fromisoformat(last["date"])).days
+    note = {0: "오늘 또 왔네.", 1: "어제 이후로 처음이네."}.get(days, f"{days}일 만에 왔네.")
+    return note, {"welcome": {"days": days, "date": last["date"]}, "insight": _remembered(last)}
 
 # 고른 단계마다 펫이 하기로 한 것(접힌 칸의 마지막 줄)
 THEN = {
@@ -232,7 +265,14 @@ THEN = {
 }
 
 
+WELCOME_SPEECH = {None: "안녕! 반가워.", 0: "또 왔네!", 1: "어제 이후로 처음이네!"}
+
+
 def _then(step: str, data: dict) -> str:
+    if step == "still" and "welcome" in data:
+        if data["welcome"]["days"] == 0:
+            return "그래서 옆에서 기다리기로 했어."
+        return "그래서 그동안 이야기를 들어 보기로 했어."
     if step == "check":
         return "그래서 노트에 적었어." if data.get("resolved") else "그래서 어땠는지 물어보기로 했어."
     if step == "suggest":
@@ -259,6 +299,11 @@ def _plan(step: str, data: dict) -> str:
         return f"{josa(talk(row['action']), '은', '는')} 어때? 내가 먼저 해 볼게."
     if step == "ask_helps":
         return f"{when(data['emotion'])} 뭘 하면 좀 나아지는지 알고 싶어."
+    if step == "still" and "welcome" in data:
+        days = data["welcome"]["days"]
+        if days is None:
+            return "오늘 있었던 일을 들려줄래?"
+        return "더 들려줄 게 있으면 언제든 말해 줘." if days == 0 else "그동안 어땠는지 들려줄래?"
     return {
         "predict": "이번에도 그럴지 궁금해.",
         "ask_emotion": "그때 기분이 어땠는지 알고 싶어.",
@@ -330,7 +375,8 @@ def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record:
     plan = _plan(step, data)
     decision = {
         "choice": choice, "decided_by": "agent", "reason": f"{note} {_then(step, data)}",
-        "step": step, "insight": note.removeprefix("근데 "), "plan": plan, "then": _then(step, data), "steps": looked,
+        "step": step, "insight": data.get("insight") or note.removeprefix("근데 "), "plan": plan, "then": _then(step, data), "steps": looked,
+        "welcome": data.get("welcome"),
     }
     reaction = build_reaction(
         choice, records, answers, trigger=trigger, new_record=new_record, today=today,

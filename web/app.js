@@ -346,12 +346,12 @@ function renderMirror() {
     speech = sceneSpeech(scenes[view]);
   } else if (result) {
     const reaction = result.reaction;
-    // 앱을 열었을 때는 기준 장면이 없어, 가장 최근 장면의 자세와 표정을 비춘다.
-    const basis = result.record || scenes[mainIndex(scenes)];
+    // 일기를 저장했을 때만 그 장면을 비춘다. 앱을 열 때는 지난 기분이 아니라 펫의 반응을 보여 준다.
+    const basis = result.record;
     const mirrored = basis && MIRROR_CHOICES.includes(reaction.choice);
     pose = mirrored ? basis.action : reaction.pose;
     // 되묻기에 답한 뒤에도 방금 말한 감정을 바로 비춘다.
-    expression = mirrored && (!result.record || state.said) ? basis.emotion : reaction.expression;
+    expression = mirrored && state.said ? basis.emotion : reaction.expression;
     speech = state.said || reaction.speech;
   } else if (scenes.length) {
     const record = scenes[mainIndex(scenes)];
@@ -421,8 +421,17 @@ const aheadOf = (situation) => (situation === "기타"
   : `${josa(situation, "을", "를")} 앞두면`);
 
 // 큰 문장의 첫 줄: 어떤 때인가
+// 앱을 열었을 때 며칠 만에 왔는지
+const welcomeLine = ({ days }) => {
+  if (days === null) return "처음 만났네";
+  if (days === 0) return "오늘 또 왔네";
+  return days === 1 ? "하루 만이네" : `${days}일 만이네`;
+};
+
 function whenLine(reaction, basis) {
   const { choice, question } = reaction;
+  const { welcome } = state.result.decision;
+  if (choice === "가만히 있기" && welcome) return welcomeLine(welcome);
   if (choice === "예측하기" && question) return aheadOf(question.situation);
   if (choice === "확인하기") return question ? "해 보기로 한 게 있으면" : "해 본 결과가 들어오면";
   if (choice === "기억하기") return MOOD_WHEN[basis.emotion];
@@ -443,6 +452,7 @@ function reactionLine(reaction) {
   const name = PETS[state.pet].name;
   const subject = josa(name, "은", "는");
   const words = ACTION_WORDS[pose] || ACTION_WORDS["기타"];
+  if (choice === "가만히 있기" && state.result.decision.welcome) return `${subject} 반갑게 맞아요`;
   if (choice === "따라 하기") return `${name}도 ${words.follow}`;
   if (choice === "먼저 해 보이기") return `${subject} 먼저 ${words.show}`;
   if (choice === "예측하기") {
@@ -501,7 +511,12 @@ function renderFlow(basis, decision) {
   const now = $("#flow-now");
   now.replaceChildren();
   $("#flow-now-step").hidden = !basis;
+  // 앱을 열 때 보이는 장면은 지난 일기라 "지난번 나는"으로 적는다.
+  const past = !state.result.record;
+  $("#flow-now-title").textContent = past ? "지난번 나는" : "지금 나는";
+  $("#flow-write").hidden = !decision.welcome;
   if (basis) {
+    if (past) now.append(el("span", dayName(basis.date), "flow-facts"));
     if (basis.quote) now.append(el("span", `"${short(basis.quote)}"`, "flow-quote"));
     now.append(el("span", [
       basis.planned ? `${basis.situation}을 앞두고` : situationWhen(basis.situation),
@@ -517,7 +532,10 @@ function renderFlow(basis, decision) {
 function renderThinking(decision) {
   const list = $("#think-steps");
   list.replaceChildren();
-  (decision.steps || []).filter((step) => step.note).forEach((step) => {
+  const steps = (decision.steps || []).filter((step) => step.note);
+  // 앱을 열었을 때는 "며칠 만에 왔네"를 먼저 떠올린다.
+  if (decision.welcome) steps.unshift(...steps.splice(steps.length - 1, 1));
+  steps.forEach((step) => {
     list.append(el("li", step.note));
   });
   list.append(el("li", decision.then, "then"));
@@ -873,6 +891,7 @@ async function start() {
   $("#tell").addEventListener("click", tellDiary);
   $("#change-pet").addEventListener("click", () => toggleChooser($("#chooser").hidden));
   $("#go-write").addEventListener("click", () => showTab("write"));
+  $("#flow-write").addEventListener("click", () => showTab("write"));
   $("#replay").addEventListener("click", playScenes);
   $("#wrong").addEventListener("click", deleteDiary);
   $("#to-reaction").addEventListener("click", () => {
