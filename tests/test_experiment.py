@@ -172,7 +172,9 @@ class ForeseeTest(unittest.TestCase):
         opened = self.open_with("피곤")
         self.assertEqual(opened["decision"]["choice"], "예측하기")
         self.assertEqual(opened["decision"]["insight"],
-                         "12월 17일에 시험이 있지. 시험이나 발표 때마다 공부를 했는데, 3번 중 3번 그 뒤에 힘들었어.")
+                         "12월 17일에 시험이 있지. 시험이나 발표 때마다 공부를 했는데, 3번 중 3번은 그 뒤에 지쳤어.")
+        self.assertEqual(opened["decision"]["mirror"], {"when": "시험이 다가오면", "me": "공부하다 지쳐 버려…"})
+        self.assertEqual(opened["reaction"]["speech"], "이번엔 좀 다를 수 있을까?")
         question = opened["reaction"]["question"]
         self.assertEqual(question["text"], "이번 시험 때도 공부하다 지칠 것 같아?")
         self.assertEqual(question["next"]["emotion"], "피곤")
@@ -187,6 +189,34 @@ class ForeseeTest(unittest.TestCase):
         opened = self.open_with("편안")
         self.assertEqual(opened["reaction"]["question"]["text"], "이번 시험 때도 공부하면 괜찮을 것 같아?")
         self.assertNotIn("next", opened["reaction"]["question"])
+
+
+class PredictionTextTest(unittest.TestCase):
+    """요구 11: 예측에는 글로 답한다."""
+
+    def service(self, action):
+        ai = FakeAI(extract={"situation": "발표·시험", "emotion": None, "action": action, "time_slot": "밤",
+                             "reason": None, "planned": False})
+        return PetService(Store(None), ai)
+
+    def answer(self, service, text, emotion="피곤"):
+        return service.answer_prediction_text("발표·시험", "공부", "r1", text, emotion, NOW)
+
+    def test_same_action_is_yes(self):
+        service = self.service("공부")
+        self.assertEqual(self.answer(service, "이번에도 밤새 공부할 듯"),
+                         {"understood": True, "answer": "맞아", "action": "공부", "trial": False})
+        self.assertEqual(service.store.answers[-1]["text"], "이번에도 밤새 공부할 듯")
+
+    def test_other_action_is_no_and_becomes_a_trial(self):
+        service = self.service("산책·운동")
+        result = self.answer(service, "중간중간 산책하면서 쉬어 볼래")
+        self.assertEqual((result["answer"], result["trial"]), ("아니야", True))
+        self.assertEqual(service.experiment_notebook()["pending"], {"emotion": "피곤", "action": "산책·운동"})
+
+    def test_unclear(self):
+        self.assertEqual(self.answer(self.service(None), "모르겠어"), {"understood": False, "reason": "unclear"})
+        self.assertEqual(self.answer(self.service("기타"), "음악 들을래"), {"understood": False, "reason": "unclear"})
 
 
 class SuggestWordsTest(unittest.TestCase):
@@ -265,7 +295,8 @@ class WelcomeTest(unittest.TestCase):
         self.assertEqual(decision["welcome"], {"days": 4, "date": "2026-11-29"})
         self.assertEqual(decision["insight"], "지난번엔 방 구조가 마음에 들어서 기분이 좋았지.")
         self.assertEqual(decision["plan"], "그동안 어땠는지 들려줄래?")
-        self.assertEqual(opened["reaction"]["speech"], "오랜만이야! 잘 지냈어?")
+        self.assertEqual(opened["reaction"]["speech"], "그동안 어땠더라?")
+        self.assertEqual(decision["mirror"], {"when": "4일 만에", "me": "다시 일기장을 펼쳤어"})
         self.assertEqual(opened["reaction"]["expression"], "기쁨")
         self.assertIn("4일 만에 왔네.", [s["note"] for s in decision["steps"]])
 
@@ -281,7 +312,7 @@ class WelcomeTest(unittest.TestCase):
     def test_first_time(self):
         opened = PetService(Store(None)).open_app(NOW)
         self.assertEqual(opened["decision"]["welcome"], {"days": None, "date": None})
-        self.assertEqual(opened["reaction"]["speech"], "안녕! 반가워.")
+        self.assertEqual(opened["reaction"]["speech"], "어떤 이야기부터 쓸까?")
 
     def test_something_to_do_comes_first(self):
         service = PetService(Store(None))

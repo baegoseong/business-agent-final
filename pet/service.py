@@ -234,8 +234,32 @@ class PetService:
         ]
         return {**outcome, "evidence": evidence}
 
+    def answer_prediction_text(self, situation: str, action: str, planned_record_id: str, text: str,
+                               emotion: str | None, now: datetime) -> dict:
+        """예측에 글로 답한다. AI가 글에서 이번에 할 행동을 읽는다.
+
+        늘 하던 행동이면 '맞아', 다른 행동이면 '아니야'로 적는다. 다른 행동이고 그 뒤에 힘들었던
+        기분(emotion)이 있으면, 그 행동을 결과를 기다리는 실험으로 둔다.
+        """
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text(답): 이번엔 어떻게 할지 써 주세요.")
+        result = self.extract(text.strip(), now)
+        if result["source"] != "ai":
+            return {"understood": False, "reason": "off" if self.ai is None else "failed"}
+        mine = result["fields"]["action"]
+        if mine is None or mine == "기타":
+            return {"understood": False, "reason": "unclear"}
+        answer = PREDICTION_ANSWERS[0] if mine == action else PREDICTION_ANSWERS[1]
+        self.answer_prediction(situation, action, planned_record_id, answer, now, text=text.strip())
+        trial = None
+        if answer == PREDICTION_ANSWERS[1] and emotion in BAD_EMOTIONS and mine in TRIABLE:
+            with self._lock:
+                if pending_trial(self.store.answers) is None:
+                    trial = self.answer_trial(emotion, mine, TRIAL_ANSWERS[0], now)
+        return {"understood": True, "answer": answer, "action": mine, "trial": trial is not None}
+
     def answer_prediction(self, situation: str, action: str, planned_record_id: str,
-                          answer: str, now: datetime) -> dict:
+                          answer: str, now: datetime, text: str | None = None) -> dict:
         if answer not in PREDICTION_ANSWERS:
             raise ValueError("answer(답): '맞아' 또는 '아니야'로 답해 주세요.")
         for name, value in (("situation", situation), ("action", action),
@@ -249,6 +273,7 @@ class PetService:
                 "action": action,
                 "planned_record_id": planned_record_id,
                 "answer": answer,
+                "text": text,
                 "after_seq": self.store.last_seq,
                 "at": _stamp(now),
             })

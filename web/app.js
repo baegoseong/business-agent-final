@@ -260,8 +260,10 @@ function mainIndex(records) {
   return records.length - 1;
 }
 
-// 가장 최근 날짜에 마지막으로 쓴 일기의 장면들.
+// 가장 최근 날짜에 마지막으로 쓴 일기의 장면들. 앞으로 있을 날짜의 일기는 "지난번"이 아니다.
 function latestEntry(records) {
+  const past = records.filter((r) => r.date <= localToday());
+  if (past.length) records = past;
   if (!records.length) return [];
   const newest = records.reduce((best, r) => (
     r.date > best.date || (r.date === best.date && r.seq > best.seq) ? r : best
@@ -480,8 +482,10 @@ function renderHeadline() {
   $("#to-reaction").hidden = !(ready && view !== null);
   $("#reaction").hidden = !big;
   if (!big) return;
-  $("#reaction-when").textContent = whenLine(result.reaction, basis);
-  $("#reaction-what").textContent = reactionLine(result.reaction);
+  // 펫은 나를 비춘다: "어떤 때" / "~하는 나"
+  const { mirror } = result.decision;
+  $("#reaction-when").textContent = mirror ? mirror.when : whenLine(result.reaction, basis);
+  $("#reaction-what").textContent = mirror ? mirror.me : reactionLine(result.reaction);
 }
 
 function renderRoomView() {
@@ -526,6 +530,7 @@ function renderFlow(basis, decision) {
     ].filter(Boolean).join(", "), "flow-facts"));
   }
   $("#flow-insight").textContent = decision.insight;
+  $("#flow-plan-title").textContent = decision.choice === "예측하기" ? "이번엔 어떻게 할까?" : "펫이 정한 것";
   $("#flow-plan").textContent = state.planNote || decision.plan;
 }
 
@@ -698,39 +703,55 @@ function renderQuestion(question, box = $("#question"), followup = false) {
   };
 
   if (question.kind === "prediction") {
-    for (const answer of ["맞아", "아니야"]) {
-      const option = button(answer, async () => {
-        showError(null);
-        const controls = box.querySelectorAll("button");
-        controls.forEach((c) => { c.disabled = true; });
-        try {
-          await api("/api/answers/prediction", {
-            situation: question.situation,
-            action: question.action,
-            planned_record_id: question.planned_record_id,
-            answer,
-          });
-          box.replaceChildren();
-          const next = question.next;
-          if (answer === "맞아" && next && next.action) {
-            plan(`그럼 ${next.before} 전에 ${talk(next.action)} 해 보는 건 어때?`);
-            say(`그럼 ${next.before} 전에 ${talk(next.action)} 해 볼래?`);
-            askTrial(next.emotion, next.action);
-          } else if (answer === "맞아" && next && next.ask) {
-            plan(`${next.before} 전에 뭘 하면 좋을지 같이 찾아보고 싶어.`);
-            say(`${FEEL_WHEN[next.emotion]} 뭘 하면 좀 나아져?`);
-            askHelps(next.emotion, next.options);
-          } else {
-            say("알려 줘서 고마워.");
-          }
-        } catch (error) {
-          controls.forEach((c) => { c.disabled = false; });
-          showError(error);
-        }
+    const next = question.next;
+    // [맞아] 또는 같은 뜻의 글 다음: 힘들었던 적이 더 많으면 해 볼 행동으로 잇는다.
+    const afterSame = () => {
+      if (next && next.action) {
+        plan(`그럼 ${next.before} 전에 ${talk(next.action)} 해 보는 건 어때?`);
+        say(`${next.before} 전에 ${talk(next.action)} 해 볼까?`);
+        askTrial(next.emotion, next.action);
+      } else if (next && next.ask) {
+        plan(`${next.before} 전에 뭘 하면 좋을지 같이 찾아보고 싶어.`);
+        say(`${FEEL_WHEN[next.emotion]} 뭘 하면 좀 나아지더라…?`);
+        askHelps(next.emotion, next.options);
+      } else {
+        box.replaceChildren();
+        plan("그렇구나. 다음 일기에서 어땠는지 볼게.");
+        say("이번에도 그렇겠지.");
+      }
+    };
+    const base = { situation: question.situation, action: question.action,
+                   planned_record_id: question.planned_record_id };
+    if (!state.aiEnabled) {
+      // AI를 쓸 수 없을 때만 단추로 받는다.
+      choices([["이번에도 그럴 것 같아", "맞아"], ["이번엔 다르게 해 볼래", "아니야"]], async (answer) => {
+        await api("/api/answers/prediction", { ...base, answer });
+        if (answer === "맞아") afterSame();
+        else { box.replaceChildren(); say("이번엔 다르게 해 보자."); }
       });
-      option.className = "btn option";
-      box.append(option);
+      return;
     }
+    box.replaceChildren();
+    textRow("이번엔 어떻게 할지 적어 줘", async (text) => {
+      const result = await api("/api/answers/prediction-text",
+        { ...base, text, emotion: next ? next.emotion : null });
+      if (!result.understood) {
+        say(result.reason === "unclear" ? "음, 뭘 할지 조금만 더 적어 줄래?" : "지금은 못 알아들었어. 다시 적어 줄래?");
+        return false;
+      }
+      if (result.answer === "맞아") {
+        afterSame();
+      } else if (result.trial) {
+        box.replaceChildren();
+        plan(`좋아, 이번엔 ${talk(result.action)} 해 보는구나! 다음에 어땠는지 물어볼게.`);
+        say("이번엔 다르게 해 보자!");
+      } else {
+        box.replaceChildren();
+        plan(`이번엔 ${talk(result.action)}. 다음 일기에서 어땠는지 볼게.`);
+        say("이번엔 다르게 해 보자!");
+      }
+      return true;
+    });
     return;
   }
 

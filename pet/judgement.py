@@ -132,6 +132,7 @@ DO_IF = {
     "산책·운동": "산책하면", "사람 만나기": "사람 만나면", "쇼핑": "쇼핑하면", "청소·정리": "청소하면",
 }
 BECOME = {"피곤": "지칠", "불안": "불안해질", "우울": "우울해질", "짜증": "짜증 날"}
+AFTER = {"피곤": "지쳤어", "불안": "불안했어", "우울": "우울했어", "짜증": "짜증 났어"}
 BEFORE = {"피곤": "지치기", "불안": "불안해지기", "우울": "우울해지기", "짜증": "짜증 나기"}
 NEXT_TIME = {"발표·시험": "이번 시험 때도", "과제": "이번 과제 때도", "일·알바": "이번에 일할 때도",
              "휴식": "이번에 쉴 때도"}
@@ -156,8 +157,8 @@ def foresee(target: dict, records: list[dict], answers: list[dict]) -> dict:
         feel = max(BAD_EMOTIONS, key=bad_feels.count)
         row = None if pending_trial(answers) else suggestion(records, answers, feel)
         return {
-            "mood": "bad",
-            "insight": f"{head}{habit}, {len(past)}번 중 {bad}번 그 뒤에 힘들었어.",
+            "mood": "bad", "feel": feel,
+            "insight": f"{head}{habit}, {len(past)}번 중 {bad}번은 그 뒤에 {AFTER[feel]}.",
             "question": f"{when_next} {DOING.get(action, '하다가')} {BECOME[feel]} 것 같아?",
             "next": {"emotion": feel, "before": BEFORE[feel], "action": row["action"] if row else None,
                      "ask": not row and not asked_helps(answers, feel) and not pending_trial(answers)},
@@ -331,9 +332,6 @@ THEN = {
 }
 
 
-WELCOME_SPEECH = {None: "안녕! 반가워.", 0: "또 왔네!", 1: "어제 이후로 처음이네!"}
-
-
 def _then(step: str, data: dict) -> str:
     if step == "still" and "welcome" in data:
         if data["welcome"]["days"] == 0:
@@ -360,8 +358,11 @@ def _plan(step: str, data: dict) -> str:
         if row["conclusion"]:
             return f"알았다. {josa(action, '은', '는')} 별로 도움이 안 됐어. {total}번 중 {row['good']}번만 나아졌거든."
         return f"노트에 적어 둘게. {CONCLUDE_AT - total}번만 더 해 보면 알 것 같아."
-    if step == "predict" and data["foresee"]["mood"] == "bad":
-        return "힘들어지기 전에 미리 챙겨 주고 싶어."
+    if step == "predict":
+        ahead = data["foresee"]
+        if ahead["mood"] == "bad":
+            return f"이번에도 {WOULD[ahead['feel']]}? 다르게 해 볼 게 있으면 그것도 좋아."
+        return "이번에도 그럴지, 다르게 해 볼지 궁금해."
     if step == "suggest":
         row, emotion = data["row"], data["emotion"]
         action = row["action"]
@@ -434,6 +435,82 @@ def open_candidates(records: list[dict], answers: list[dict], today: str, time_s
                  today=today, time_slot=time_slot, resolved=None)[0]
 
 
+# 거울에 비친 나: 큰 제목("어떤 때" / "~하는 나")과 말풍선(나의 속말)
+WOULD = {"피곤": "지쳐 버릴까", "불안": "불안해질까", "우울": "우울해질까", "짜증": "짜증 날까"}
+WORN = {"피곤": "지쳐 버려…", "불안": "불안해져…", "우울": "우울해져…", "짜증": "짜증이 나…"}
+INNER_TRY = {
+    "폰 보기": "잠깐 폰 보면서 머리 식힐까?",
+    "눕기·자기": "잠깐 누워서 쉬어 볼까?",
+    "먹기": "맛있는 거 먹고 한숨 돌릴까?",
+    "공부": "할 일을 조금씩 해 볼까?",
+    "산책·운동": "산책하면서 생각 좀 정리해 볼까?",
+    "사람 만나기": "누구랑 이야기 좀 해 볼까?",
+    "쇼핑": "가볍게 구경 다녀올까?",
+    "청소·정리": "주변 정리하면서 마음도 정리할까?",
+}
+
+
+def _reason_clause(reason: str) -> str:
+    reason = reason.strip().rstrip(".")
+    return reason if reason.endswith(("서", "때문에", "덕분에")) else f"'{reason}' 덕분에"
+
+
+def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -> tuple[str, str, str]:
+    """(어떤 때, 그때의 나를 담은 한마디, 나의 속말). 펫은 나를 비추므로 모두 내 말이다."""
+    emotion = record.get("emotion") if record else None
+    if step == "check":
+        resolved = data.get("resolved")
+        trial = resolved["trial"] if resolved else data["trial"]
+        action = talk(trial["action"])
+        if not resolved:
+            return f"{action} 해 보기로 했는데", "어땠는지 아직 말을 못 했네", "해 보니 어땠더라?"
+        if resolved["outcome"] == "good":
+            return f"{action} 해 보니까", "조금은 나아졌어!", "해 보길 잘했다!"
+        return f"{action} 해 봤는데", "그대로였어…", "다른 걸 해 볼까?"
+    if step == "predict":
+        target, ahead = data["target"], data["foresee"]
+        action = target["action"]
+        when_ = f"{josa(EVENT.get(target['situation'], '할 일'), '이', '가')} 다가오면"
+        if ahead["mood"] == "bad":
+            return when_, f"{DOING.get(action, '하다가')} {WORN[ahead['feel']]}", "이번엔 좀 다를 수 있을까?"
+        if ahead["mood"] == "good":
+            return when_, f"{josa(talk(action), '을', '를')} 하고 나면 괜찮아져", "이번에도 괜찮겠지?"
+        return when_, f"늘 {josa(talk(action), '을', '를')} 하게 돼", "이번에도 그러겠지?"
+    if step == "ask_emotion":
+        return "그날은", "기분이 어땠는지 안 적었네", "그때 기분이 어땠더라?"
+    if step == "suggest":
+        row, feel = data["row"], data["emotion"]
+        better = "좀 나아지더라" if row["good"] else "나아질 것 같아"
+        return when(feel), f"{DO_IF.get(row['action'], '그러면')} {better}", INNER_TRY.get(row["action"], "그거 해 볼까?")
+    if step == "ask_helps":
+        return when(data["emotion"]), "뭘 하면 나아지는지 아직 모르겠어", "뭘 하면 좀 나아지더라…?"
+    if step == "follow":
+        pattern = data["pattern"]
+        action = josa(talk(pattern["action"]), "을", "를")
+        when_ = f"{time_slot}이 되면" if record is None else f"{SITUATION_WHEN.get(pattern['situation'], '그럴 때')}면"
+        return when_, f"또 {action} 하게 돼", "오늘도 그랬네."
+    if step == "remember":
+        return "오늘은", f"{_reason_clause(record['reason'])} 기분이 좋아!", "이래서 좋았구나!"
+    if step == "compare":
+        return (SITUATION_WHEN.get(record["situation"], "그럴 때"), "좋은 날도 있고 힘든 날도 있었어",
+                "그래도 좋은 날도 있었지.")
+    if step == "ask_reason":
+        return when(emotion), "왜 그런지 나도 잘 모르겠어", "왜 그런 기분이었더라?"
+    welcome = data.get("welcome")
+    if welcome:
+        days = welcome["days"]
+        if days is None:
+            return "처음으로", "일기장을 펼쳤어", "어떤 이야기부터 쓸까?"
+        if days == 0:
+            return "오늘 또", "일기장을 펼쳤어", "또 쓰고 싶은 게 생겼어!"
+        return f"{days}일 만에", "다시 일기장을 펼쳤어", "그동안 어땠더라?"
+    if emotion in GOOD_EMOTIONS:
+        return "오늘은", "그냥 기분이 좋았어", "오늘은 그냥 좋다."
+    if emotion in BAD_EMOTIONS:
+        return "오늘은", f"좀 {FELT[emotion]}어…", "오늘은 좀 그런 날이네."
+    return "오늘은", "이런 하루였어", "오늘은 이런 날이구나."
+
+
 def _followup(answers: list[dict]) -> dict | None:
     """일기를 저장했을 때 덧붙여 묻는 기다리는 실험."""
     from .experiment import RESULT_ANSWERS
@@ -470,4 +547,7 @@ def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record:
         choice, records, answers, trigger=trigger, new_record=new_record, today=today,
         time_slot=time_slot, ask=ASK_KIND.get(step), data=data,
     )
+    when_, me, inner = _mirror(step, data, new_record, time_slot)
+    decision["mirror"] = {"when": when_, "me": me}
+    reaction["speech"] = inner  # 말풍선은 펫이 비춘 나의 속말
     return {"candidates": candidates, "decision": decision, "reaction": reaction}
