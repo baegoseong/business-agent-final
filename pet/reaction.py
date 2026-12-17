@@ -152,18 +152,26 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
         record = _need(new_record, choice)
         row = _need(data.get("row") or suggestion(records, answers, new_emotion), choice)
         speech = DEMO_SPEECH.get(row["action"], DEMO_SPEECH["기타"])
-        question = None if data.get("light") else _question("trial", f"{josa(talk(row['action']), '은', '는')} 어때?", record_id=record["id"],
+        question = None if data.get("light") else _question("trial", "이대로 해 볼까?", record_id=record["id"],
                              action=row["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
-        return _reaction(choice, pose_of(row["action"]), "편안", speech, question=question,
+        # 펫은 나를 비추는 거울이라 표정과 자세는 오늘의 나를 따른다.
+        return _reaction(choice, pose_of(record.get("action")), new_emotion, speech, question=question,
                          evidence_ids=row["record_ids"])
 
     if choice == "기억하기":
         record = _need(new_record, choice)
         memory = data.get("memory")
-        if memory:  # 힘든 날에 좋았던 날을 떠올린다. 무엇을 할지는 내가 적는다.
-            question = _question("plan", "뭘 하면 좋을지 적어 볼래?", record_id=record["id"],
-                                 emotion=new_emotion)
-            return _reaction(choice, pose_of(memory.get("action")), "편안", "그래도 좋았던 날도 있었지.",
+        if memory:  # 힘든 날에 좋았던 날을 떠올리고, 펫이 고른 것을 해 보자고 한다.
+            pick = data.get("pick")
+            if pick and data.get("light"):
+                question = None
+            elif pick:
+                question = _question("trial", "이대로 해 볼까?", record_id=record["id"],
+                                     action=pick["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
+            else:
+                question = _question("plan", "뭘 하면 좋을지 적어 볼래?", record_id=record["id"],
+                                     emotion=new_emotion)
+            return _reaction(choice, pose_of(record.get("action")), new_emotion, "그래도 좋았던 날도 있었지.",
                              question=question, evidence_ids=[memory["id"]])
         return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았구나! 기억해 둘게.")
 

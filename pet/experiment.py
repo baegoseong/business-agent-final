@@ -201,3 +201,81 @@ def notebook_view(records: list[dict], answers: list[dict]) -> dict:
         "emotions": emotions,
         "good_reasons": [{"date": r["date"], "emotion": r["emotion"], "reason": r["reason"]} for r in good[:5]],
     }
+
+
+# ── 펫이 해 볼 것을 스스로 고르기 ─────────────────────────────────────────
+# 아는 게 없을 때 기분마다 먼저 알아볼 행동(앞일수록 먼저). 이것저것 경험해 보도록 아직 안 해 본 것부터 고른다.
+EXPLORE = {
+    "피곤": ["눕기·자기", "산책·운동", "먹기", "청소·정리"],
+    "불안": ["산책·운동", "청소·정리", "사람 만나기", "눕기·자기"],
+    "우울": ["사람 만나기", "산책·운동", "먹기", "청소·정리"],
+    "짜증": ["산책·운동", "청소·정리", "눕기·자기", "먹기"],
+}
+NIGHT_SKIP = ("사람 만나기", "쇼핑", "산책·운동")  # 밤에는 고르지 않는다.
+SCORE = {"same": 3, "said": 2, "other": 1.5, "good_day": 1, "explore": 0.5}
+
+
+def _good_day_actions(records: list[dict], situation: str | None) -> list[dict]:
+    """같은 상황(기타 말고)에서 기분이 좋았던 날에 한 행동. 최근 것부터."""
+    if not situation or situation == "기타":
+        return []
+    good = [r for r in records if r.get("emotion") in GOOD_EMOTIONS and not r.get("planned")
+            and r.get("situation") == situation and r.get("action") in TRIABLE]
+    return sorted(good, key=lambda r: (r["date"], r.get("seq", 0)), reverse=True)
+
+
+def candidates(records: list[dict], answers: list[dict], emotion: str, *, situation: str | None = None,
+               time_slot: str | None = None, avoid: str | None = None) -> list[dict]:
+    """그 기분일 때 해 볼 행동의 후보와 점수. 점수가 높은 것부터.
+
+    same: 이 기분일 때 나아진 적이 있다 / said: 도움이 된다고 내가 말했다 /
+    other: 다른 힘든 기분일 때 도움이 됐다 / good_day: 같은 상황에서 기분 좋았던 날 했다 /
+    explore: 아는 게 없어 새로 알아본다(상황과 시간에 맞는 것, 아직 안 해 본 것부터).
+    """
+    if emotion not in BAD_EMOTIONS:
+        return []
+    book = notebook(records, answers)
+    mine = {row["action"]: row for row in book[emotion]}
+    # 이 기분일 때 도움이 안 됐거나, 거절했거나, 나아진 것보다 그대로였던 게 많으면 빼 둔다.
+    blocked = {a for a, row in mine.items()
+               if row["conclusion"] == NOT_HELPED or row["skipped"] or row["good"] < row["bad"]}
+    if avoid:
+        blocked.add(avoid)
+    found: dict = {}
+
+    def add(action, source, score, **more):
+        if action in blocked or action in found:
+            return
+        found[action] = {"action": action, "source": source, "score": score, **more}
+
+    for action, row in mine.items():
+        if row["good"] > 0:
+            add(action, "same", SCORE["same"] + row["good"] - row["bad"], row=row)
+        elif row["said"]:
+            add(action, "said", SCORE["said"], row=row)
+    for other in BAD_EMOTIONS:
+        if other == emotion:
+            continue
+        for row in book[other]:
+            if row["good"] > row["bad"] and row["conclusion"] != NOT_HELPED:
+                add(row["action"], "other", SCORE["other"] + (row["good"] - row["bad"]) / 10,
+                    other=other, good=row["good"], record_ids=row["record_ids"])
+    for record in _good_day_actions(records, situation):
+        add(record["action"], "good_day", SCORE["good_day"], memory=record, record_ids=[record["id"]])
+    tried = {row["action"] for rows in book.values() for row in rows if row["good"] + row["bad"]}
+    explore = [a for a in EXPLORE[emotion] if not (time_slot == "밤" and a in NIGHT_SKIP)]
+    for rank, action in enumerate(sorted(explore, key=lambda a: a in tried)):
+        add(action, "explore", SCORE["explore"] - rank / 100)
+
+    picked = sorted(found.values(), key=lambda c: (-c["score"], _order(c["action"])))
+    for c in picked:
+        row = c.pop("row", None) or {"action": c["action"], "good": 0, "bad": 0, "said": False,
+                                     "skipped": False, "conclusion": None, "record_ids": []}
+        c["row"] = {**row, "record_ids": row["record_ids"] or c.get("record_ids", [])}
+    return picked
+
+
+def choose(records: list[dict], answers: list[dict], emotion: str, **where) -> dict | None:
+    """후보 가운데 점수가 가장 높은 것. 후보가 하나도 없으면 None."""
+    found = candidates(records, answers, emotion, **where)
+    return {**found[0], "count": len(found)} if found else None

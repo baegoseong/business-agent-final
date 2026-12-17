@@ -12,6 +12,7 @@ from .experiment import (
     RESULT_BAD,
     RESULT_GOOD,
     TRIABLE,
+    choose,
     clean_action,
     TRIAL_ANSWERS,
     notebook,
@@ -20,7 +21,7 @@ from .experiment import (
     resolve_with_records,
 )
 from .extraction import extract_fields, main_index
-from .judgement import judge, prediction_target
+from .judgement import judge, pick_plan, prediction_target
 from .patterns import find_patterns
 from .records import build_record, time_slot_of
 from .store import Store
@@ -169,9 +170,17 @@ class PetService:
         with self._lock:
             if answer == TRIAL_ANSWERS[0] and pending_trial(self.store.answers):
                 raise ValueError("answer(답): 이미 결과를 기다리는 실험이 있어요.")
-            return self.store.add_answer({"kind": "trial", "emotion": emotion, "action": action,
-                                          "answer": answer, "after_seq": self.store.last_seq,
-                                          "at": _stamp(now)})
+            saved = self.store.add_answer({"kind": "trial", "emotion": emotion, "action": action,
+                                           "answer": answer, "after_seq": self.store.last_seq,
+                                           "at": _stamp(now)})
+            if answer == TRIAL_ANSWERS[0]:
+                return saved
+            # [다른 걸 할래]: 그 행동은 빼고 펫이 다음 후보를 스스로 고른다.
+            done = [r for r in self.store.records if not r.get("planned")]
+            last = max(done, key=lambda r: r.get("seq", 0)) if done else {}
+            pick = choose(self.store.records, self.store.answers, emotion, situation=last.get("situation"),
+                          time_slot=last.get("time_slot"), avoid=last.get("action"))
+            return {**saved, "next": {"action": pick["action"], "plan": pick_plan(pick, emotion)} if pick else None}
 
     def _waiting(self, trial_id: str) -> dict:
         trial = pending_trial(self.store.answers)

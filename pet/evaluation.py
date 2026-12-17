@@ -28,6 +28,15 @@ def score_extraction(cases: list[dict], ai) -> dict:
     return {"correct": correct, "total": total, "passed": correct * 5 >= total * 4}
 
 
+def acted(outcome: dict, expected: str) -> str:
+    """펫이 한 일. 기대한 값에 '선택:행동'처럼 행동이 있으면 펫이 고른 행동까지 본다."""
+    choice = outcome["decision"]["choice"]
+    if ":" not in expected:
+        return choice
+    question = outcome["reaction"].get("question") or {}
+    return f"{choice}:{question.get('action')}"
+
+
 def run_pets(spec: dict, ai, min_match: int = 8) -> dict:
     """일기마다 펫의 처음 기록 상태에서 따로 넣고 선택을 비교한다."""
     results = {}
@@ -40,7 +49,7 @@ def run_pets(spec: dict, ai, min_match: int = 8) -> dict:
             for answer in pet.get("answers", []):  # 펫마다 다른 실험 노트
                 store.add_answer(answer)
             outcome = PetService(store, ai).save_record(entry["fields"], entry["diary"], EVAL_NOW)
-            matched += outcome["decision"]["choice"] == entry["expected"][pet["name"]]
+            matched += acted(outcome, entry["expected"][pet["name"]]) == entry["expected"][pet["name"]]
         results[pet["name"]] = {
             "matched": matched,
             "total": len(spec["diaries"]),

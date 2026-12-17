@@ -5,8 +5,10 @@ AI는 고르지 않는다. 단계마다 해당했는지와 그 까닭을 남겨 
 
 from __future__ import annotations
 
+import re
+
 from .constants import ACTIONS, BAD_EMOTIONS, COMFORT_HEARTS, GOOD_EMOTIONS
-from .experiment import CONCLUDE_AT, HELPED, asked_helps, pending_trial, suggestion
+from .experiment import CONCLUDE_AT, HELPED, asked_helps, choose, pending_trial, suggestion
 from .patterns import find_patterns, is_first_situation, latest_good_and_bad, pattern_of
 
 
@@ -71,7 +73,7 @@ STEPS = [
     ("predict", "예측하기", "앞둔 일의 반복"),
     ("ask_emotion", "되묻기", "적힌 기분"),
     ("recall", "기억하기", "좋았던 기억"),
-    ("suggest", "먼저 해 보이기", "이 기분일 때 해 볼 행동"),
+    ("suggest", "먼저 해 보이기", "펫이 고른 해 볼 행동"),
     ("ask_helps", "되묻기", "도움이 되는 행동을 아는지"),
     ("follow", "따라 하기", "여러 날 반복한 행동"),
     ("remember", "기억하기", "좋았던 이유"),
@@ -238,26 +240,27 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
         memory = good_memory(records, record)
         if memory is None:
             return False, f"오늘은 {heart}이 커 보여. 떠올릴 좋았던 날은 아직 없네.", {}
-        return True, _memory_line(memory, record), {"memory": memory, "heart": heart, "emotion": emotion}
+        pick = _pick(ctx, record, emotion)
+        note = _memory_line(memory, record)
+        # 펫이 고른 행동의 근거가 떠올린 기억과 다르면 그 근거도 함께 보여 준다.
+        if pick and not (pick["source"] == "good_day" and pick["action"] == memory.get("action")):
+            note = f"{note} {_also(pick_note(pick, emotion))}"
+        return True, note, {"memory": memory, "heart": heart, "emotion": emotion,
+                                                     "pick": pick, "row": pick and pick["row"],
+                                                     "light": bool(pending_trial(answers))}
 
     if step == "suggest":
         if emotion not in BAD_EMOTIONS:
             return False, "", {}
-        row = suggestion(records, answers, emotion)
-        if not row:
+        pick = _pick(ctx, record, emotion)
+        if not pick:
             return False, "", {}
-        action = talk(row["action"])
-        if row["conclusion"]:
-            note = f"{when(emotion)} {josa(action, '은', '는')} {row['good'] + row['bad']}번 중 {row['good']}번 도움이 됐어."
-        elif row["good"]:
-            note = f"{when(emotion)} {josa(action, '을', '를')} 하고 나서 나아진 적이 {row['good']}번 있었어."
-        else:
-            note = f"{when(emotion)} {josa(action, '이', '가')} 도움이 된다고 했었지."
         # 실험은 한 번에 하나라, 기다리는 실험이 있으면 제안만 하고 [해 볼게]는 묻지 않는다.
-        return True, note, {"row": row, "emotion": emotion, "light": bool(pending_trial(answers))}
+        return True, pick_note(pick, emotion), {"pick": pick, "row": pick["row"], "emotion": emotion,
+                                                "light": bool(pending_trial(answers))}
 
     if step == "ask_helps":
-        if emotion not in BAD_EMOTIONS or suggestion(records, answers, emotion):
+        if emotion not in BAD_EMOTIONS or _pick(ctx, record, emotion):
             return False, "", {}
         if asked_helps(answers, emotion):
             return False, f"{when(emotion)} 뭐가 도움이 되는지는 전에 물어봤었지.", {}
@@ -338,11 +341,11 @@ def _welcome(records: list[dict], today: str) -> tuple[str, dict]:
 # 고른 단계마다 펫이 하기로 한 것(접힌 칸의 마지막 줄)
 # 마음마다 좋았던 기억을 떠올린 뒤 하고 싶은 것. 펫은 정해 주지 않고 내가 적게 한다.
 COMFORT_PLAN = {
-    "자책": "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어. 뭘 하면 좋을지 적어 볼래.",
-    "지침": "오늘은 좀 쉬어도 괜찮아. 뭘 하면 쉴 수 있을지 적어 볼래.",
-    "서운함": "서운한 마음, 그냥 넘기지 않을래. 뭘 하면 좀 풀릴지 적어 볼래.",
-    "착잡함": "마음이 무거울 땐 좋았던 날을 떠올려 볼래. 오늘은 뭘 해 볼지 적어 볼래.",
-    "답답함": "답답한 마음을 조금 풀어 주고 싶어. 뭘 하면 숨통이 트일지 적어 볼래.",
+    "자책": "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어.",
+    "지침": "오늘은 좀 쉬어도 괜찮아.",
+    "서운함": "서운한 마음, 그냥 넘기지 않을래.",
+    "착잡함": "마음이 무거울 땐 좋았던 날을 떠올려 볼래.",
+    "답답함": "답답한 마음을 조금 풀어 주고 싶어.",
 }
 HEART_ME = {"자책": "자꾸 나를 탓하게 돼", "지침": "많이 지쳐 버렸어", "서운함": "마음이 서운해",
             "착잡함": "마음이 무거워", "답답함": "답답해서 숨이 막혀"}
@@ -369,6 +372,69 @@ def _memory_line(memory: dict, record: dict) -> str:
     return f"전에는 {_reason_clause(memory['reason'])} 기분이 좋았던 날도 있었지."
 
 
+# 아는 게 없어 새로 알아볼 때, 그 행동을 고른 까닭
+EXPLORE_WHY = {
+    "눕기·자기": "지칠 땐 쉬는 게 먼저일 수 있으니까",
+    "산책·운동": "몸을 움직이면 생각이 정리될 수 있으니까",
+    "먹기": "맛있는 걸 먹으면 한숨 돌릴 수 있으니까",
+    "청소·정리": "주변을 정리하면 마음도 정리될 수 있으니까",
+    "사람 만나기": "누구랑 이야기하면 마음이 풀릴 수 있으니까",
+}
+
+
+def _pick(ctx: dict, record: dict, emotion: str | None) -> dict | None:
+    """이번 일기에서 펫이 고른 해 볼 행동. 지금 힘들게 한 행동은 고르지 않는다."""
+    if emotion not in BAD_EMOTIONS:
+        return None
+    return choose(ctx["records"], ctx["answers"], emotion, situation=record.get("situation"),
+                  time_slot=record.get("time_slot"), avoid=record.get("action"))
+
+
+def _also(note: str) -> str:
+    """두 번째 근거는 '~도 있었어'로 잇는다."""
+    return re.sub(r"적이 \d+번 있었어\.$", "적도 있었어.", note)
+
+
+def pick_note(pick: dict, emotion: str) -> str:
+    """② 거울에 비친 나: 펫이 고른 근거."""
+    action, row = talk(pick["action"]), pick["row"]
+    source = pick["source"]
+    if source == "same" and row["conclusion"]:
+        return f"{when(emotion)} {josa(action, '은', '는')} {row['good'] + row['bad']}번 중 {row['good']}번 도움이 됐어."
+    if source == "same":
+        return f"{when(emotion)} {josa(action, '을', '를')} 하고 나서 나아진 적이 {row['good']}번 있었어."
+    if source == "said":
+        return f"{when(emotion)} {josa(action, '이', '가')} 도움이 될 것 같다고 했었지."
+    if source == "other":
+        return f"{when(pick['other'])} {josa(action, '을', '를')} 하고 나아진 적이 {pick['good']}번 있었어."
+    if source == "good_day":
+        return _memory_line(pick["memory"], pick["memory"])
+    return f"{when(emotion)} 뭐가 도움이 되는지는 아직 몰라."
+
+
+def pick_plan(pick: dict, emotion: str, *, light: bool = False) -> str:
+    """③ 펫이 정한 것: 고른 행동과 그 까닭. 내가 정한 것처럼 말한다."""
+    action = talk(pick["action"])
+    source, row = pick["source"], pick["row"]
+    if source == "same" and row["conclusion"]:
+        because = f"{row['good'] + row['bad']}번 중 {row['good']}번 나아졌거든."
+    elif source == "same" and row["good"] == 1:
+        because = f"전에 {when(emotion)} {DID.get(pick['action'], '해 봤더니')} 괜찮아졌거든."
+    elif source == "same":
+        because = f"{when(emotion)} {DID.get(pick['action'], '해 봤더니')} {row['good']}번 괜찮아졌거든."
+    elif source == "said":
+        because = "도움이 될 것 같다고 했었잖아."
+    elif source == "other":
+        because = f"{when(pick['other'])} 도움이 됐으니까, {when(emotion)}도 통할지 알아볼래."
+    elif source == "good_day":
+        because = "기분 좋았던 날에 했던 거니까."
+    else:
+        because = f"{EXPLORE_WHY.get(pick['action'], '아직 안 해 본 거라')}, 하나씩 알아보는 중이야."
+    if light:
+        return f"{when(emotion)} {josa(action, '이', '가')} 맞을 것 같아. {because} 지난번 실험 결과부터 보고 해 볼래."
+    return f"이번엔 {josa(action, '을', '를')} 해 보기로 했어. {because}"
+
+
 THEN = {
     "recall": "그래서 좋았던 날을 먼저 떠올려 보기로 했어.",
     "predict": "그래서 이번에도 그럴지 물어보기로 했어.",
@@ -389,8 +455,12 @@ def _then(step: str, data: dict) -> str:
         return "그래서 그동안 이야기를 들어 보기로 했어."
     if step == "check":
         return "그래서 노트에 적었어." if data.get("resolved") else "그래서 어땠는지 물어보기로 했어."
-    if step == "suggest":
-        return f"그래서 {josa(talk(data['row']['action']), '을', '를')} 먼저 해 보이기로 했어."
+    if step in ("suggest", "recall") and data.get("pick"):
+        pick = data["pick"]
+        lead = THEN["recall"].removesuffix(".") + ", " if step == "recall" else "그래서 "
+        if pick["count"] == 1:
+            return f"{lead}{josa(talk(pick['action']), '을', '를')} 골랐어."
+        return f"{lead}후보 {pick['count']}개 중에 {josa(talk(pick['action']), '을', '를')} 골랐어."
     return THEN[step]
 
 
@@ -418,19 +488,13 @@ def _plan(step: str, data: dict) -> str:
             return f"이번에도 {WOULD[ahead['feel']]}? 다르게 해 볼 게 있으면 그것도 좋아."
         return "이번에도 그럴지, 다르게 해 볼지 궁금해."
     if step == "suggest":
-        row, emotion = data["row"], data["emotion"]
-        action = row["action"]
-        if row["good"]:
-            total = row["good"] + row["bad"]
-            seen = (f"{total}번 중 {row['good']}번" if row["conclusion"] or row["bad"] else "")
-            past = f"전에 {when(emotion)} {DID.get(action, '해 봤더니')} {seen + ' ' if seen else ''}괜찮아졌잖아."
-        else:
-            past = f"네가 {josa(talk(action), '이', '가')} 도움이 된다고 했잖아."
-        return f"{TRY.get(action, f'{talk(action)} 다시 해 보는 건 어때?')} {past} 내가 먼저 해 볼게!"
+        return pick_plan(data["pick"], data["emotion"], light=data["light"])
     if step == "ask_helps":
         return f"{when(data['emotion'])} 뭘 하면 좀 나아지는지 알고 싶어."
     if step == "recall":
-        return COMFORT_PLAN[data["heart"]]
+        if data.get("pick"):
+            return f"{COMFORT_PLAN[data['heart']]} {pick_plan(data['pick'], data['emotion'], light=data['light'])}"
+        return f"{COMFORT_PLAN[data['heart']]} 뭘 하면 좋을지 적어 볼래."
     if step == "still" and "welcome" in data:
         days = data["welcome"]["days"]
         if days is None:
@@ -537,7 +601,7 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
         return "그날은", "기분이 어땠는지 안 적었네", "그때 기분이 어땠더라?"
     if step == "suggest":
         row, feel = data["row"], data["emotion"]
-        better = "좀 나아지더라" if row["good"] else "나아질 것 같아"
+        better = "좀 나아지더라" if row["good"] or data["pick"]["source"] == "other" else "나아질지 알아볼래"
         doing = DO_IF.get(row["action"], f"{talk(row['action'])} 하면")
         return when(feel), f"{doing} {better}", INNER_TRY.get(row["action"], "그거 또 해 볼까?")
     if step == "ask_helps":

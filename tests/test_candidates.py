@@ -1,11 +1,14 @@
 """요구 5·8·35·37: 각 선택은 정해진 조건일 때만 후보가 되고, 살피는 순서대로 온다.
 
+힘든 기분이면 펫이 해 볼 행동을 스스로 골라 먼저 해 보인다(아는 게 없으면 새로 알아볼 행동).
+
 비교하기와 먼저 해 보이기의 '감정 기록'은 일반(예정 아닌) 기록만 센다(사용자 확인).
 앱을 열 때의 예측 대상은 예측할 수 있는 예정 중 가장 빠른 것이다(사용자 확인).
 """
 
 import unittest
 
+from pet.experiment import choose
 from pet.judgement import open_candidates, save_candidates
 from tests.helpers import (ASK, BAD_EMOTIONS, COMPARE, DEMO, FOLLOW, IDLE, PREDICT, REMEMBER,
                            TODAY, day, rec)
@@ -99,11 +102,11 @@ class AskTest(unittest.TestCase):
     def test_bad_emotion_without_reason(self):
         for emotion in BAD_EMOTIONS:
             with self.subTest(emotion=emotion):
-                self.assertEqual(saved(self.history(), rec("과제", emotion=emotion)), [ASK])
+                self.assertEqual(saved(self.history(), rec("과제", emotion=emotion)), [DEMO, ASK])
 
     def test_bad_emotion_with_reason(self):
         new = rec("과제", emotion="불안", reason="마감 때문에")
-        self.assertEqual(saved(self.history(), new), [IDLE])
+        self.assertEqual(saved(self.history(), new), [DEMO])
 
     def test_good_emotion_needs_no_reason(self):
         self.assertEqual(saved(self.history(), rec("과제", emotion="기쁨")), [IDLE])
@@ -116,7 +119,7 @@ class AskTest(unittest.TestCase):
 class CompareTest(unittest.TestCase):
     def test_new_bad_with_an_earlier_good(self):
         new = rec("과제", emotion="불안", reason="마감 때문에")
-        self.assertEqual(saved([rec("과제", emotion="편안")], new), [COMPARE])
+        self.assertEqual(saved([rec("과제", emotion="편안")], new), [DEMO, COMPARE])
 
     def test_not_on_a_good_day(self):
         """힘든 날에만 비교한다(좋은 날에 힘든 날을 꺼내지 않는다)."""
@@ -126,22 +129,22 @@ class CompareTest(unittest.TestCase):
     def test_both_already_in_the_history(self):
         history = [rec("과제", emotion="편안"),
                    rec("과제", emotion="불안", reason="마감 때문에")]
-        self.assertEqual(saved(history, rec("과제", emotion="짜증", reason="조원")), [COMPARE])
+        self.assertEqual(saved(history, rec("과제", emotion="짜증", reason="조원")), [DEMO, COMPARE])
 
     def test_other_is_not_one_situation(self):
         """'기타'는 어디에도 안 맞는 일을 모은 칸이라 같은 상황으로 보지 않는다."""
         history = [rec("기타", emotion="편안"), rec("기타", emotion="불안", reason="그냥")]
-        self.assertEqual(saved(history, rec("기타", emotion="짜증", reason="조원")), [IDLE])
+        self.assertEqual(saved(history, rec("기타", emotion="짜증", reason="조원")), [DEMO])
 
     def test_only_good_or_only_bad(self):
         self.assertEqual(saved([rec("과제", emotion="편안")], rec("과제", emotion="기쁨")), [IDLE])
         history = [rec("과제", emotion="불안", reason="마감")]
-        self.assertEqual(saved(history, rec("과제", emotion="짜증", reason="조원")), [IDLE])
+        self.assertEqual(saved(history, rec("과제", emotion="짜증", reason="조원")), [DEMO])
 
     def test_another_situation_does_not_count(self):
         history = [rec("휴식", emotion="편안"), rec("과제")]
         new = rec("과제", emotion="불안", reason="마감 때문에")
-        self.assertEqual(saved(history, new), [IDLE])
+        self.assertEqual(saved(history, new), [DEMO])
 
     def test_emotion_of_an_earlier_planned_record_does_not_count(self):
         history = [rec("과제", emotion="편안"),
@@ -150,13 +153,13 @@ class CompareTest(unittest.TestCase):
 
     def test_emotion_of_a_new_planned_record_does_not_count(self):
         new = rec("과제", emotion="불안", date="2026-12-10", planned=True)
-        self.assertEqual(saved([rec("과제", emotion="편안")], new), [IDLE])
+        self.assertEqual(saved([rec("과제", emotion="편안")], new), [DEMO])
 
     def test_new_planned_record_with_a_bad_emotion_can_compare(self):
         history = [rec("과제", emotion="편안"),
                    rec("과제", emotion="불안", reason="마감 때문에")]
         new = rec("과제", emotion="불안", date="2026-12-10", planned=True)
-        self.assertEqual(saved(history, new), [COMPARE])
+        self.assertEqual(saved(history, new), [DEMO, COMPARE])
 
 
 class DemonstrateTest(unittest.TestCase):
@@ -171,29 +174,37 @@ class DemonstrateTest(unittest.TestCase):
     def test_another_situation_counts_too(self):
         self.assertEqual(saved(helped(1, "산책·운동", situation="휴식"), self.bad_now()), [DEMO])
 
-    def test_another_feeling_does_not_count(self):
+    def pick(self, history, answers=ASKED):
+        return choose(history, list(answers), "불안", situation="과제")
+
+    def test_another_feeling_counts_as_a_hint(self):
+        """다른 힘든 기분일 때 도움이 된 행동도 후보가 된다."""
         history = helped(1, "산책·운동", before="피곤")
-        self.assertEqual(saved(history, self.bad_now()), [COMPARE])
+        self.assertEqual(saved(history, self.bad_now()), [DEMO, COMPARE])
+        self.assertEqual(self.pick(history)["source"], "other")
 
     def test_an_action_the_user_said_helps(self):
         answers = [{"id": "a1", "kind": "helps", "emotion": "불안", "action": "청소·정리"}]
         self.assertEqual(saved([rec("휴식")], self.bad_now(), answers), [DEMO])
 
-    def test_a_good_record_alone_is_not_a_result(self):
-        self.assertEqual(saved([rec("과제", "산책·운동", "편안")], self.bad_now()), [COMPARE])
+    def test_a_good_day_in_the_same_situation(self):
+        """같은 상황에서 기분 좋았던 날에 한 행동도 후보가 된다."""
+        history = [rec("과제", "산책·운동", "편안")]
+        self.assertEqual(saved(history, self.bad_now()), [DEMO, COMPARE])
+        self.assertEqual(self.pick(history)["source"], "good_day")
 
     def test_concluded_not_to_help(self):
         history = (helped(1, "산책·운동", after="피곤") + helped(2, "산책·운동", after="피곤")
                    + helped(3, "산책·운동"))
-        self.assertNotIn(DEMO, saved(history, self.bad_now()))
+        self.assertNotEqual(self.pick(history)["action"], "산책·운동")
 
     def test_skipped_until_a_new_result(self):
         history = helped(1, "산책·운동")
         skip = {"id": "a9", "kind": "trial", "emotion": "불안", "action": "산책·운동",
                 "answer": "다른 걸 할래", "after_seq": history[-1]["seq"]}
-        self.assertNotIn(DEMO, saved(history, self.bad_now(), ASKED + [skip]))
+        self.assertNotEqual(self.pick(history, ASKED + [skip])["action"], "산책·운동")
         newer = history + helped(2, "산책·운동")
-        self.assertIn(DEMO, saved(newer, self.bad_now(), ASKED + [skip]))
+        self.assertEqual(self.pick(newer, ASKED + [skip])["action"], "산책·운동")
 
     def test_good_emotion_now(self):
         self.assertEqual(saved(helped(1, "산책·운동"), rec("과제", emotion="기쁨")), [IDLE])
@@ -219,15 +230,18 @@ class RememberTest(unittest.TestCase):
 
 
 class AskHelpsTest(unittest.TestCase):
-    """요구 37: 힘든 기분일 때 해 볼 행동을 하나도 모르면 묻는다. 한 번 답하면 다시 묻지 않는다."""
+    """요구 37: 아는 게 없으면 펫이 상황에 맞는 행동을 스스로 골라 알아본다. 고를 게 없을 때만 묻는다."""
 
-    def test_asks_when_nothing_is_known(self):
+    def test_explores_when_nothing_is_known(self):
         new = rec("과제", emotion="불안", reason="마감")
-        self.assertEqual(saved([rec("과제")], new, []), [ASK])
+        self.assertEqual(saved([rec("과제")], new, []), [DEMO])
+        self.assertEqual(choose([new], [], "불안", situation="과제")["source"], "explore")
 
-    def test_not_again_after_an_answer(self):
+    def test_asks_only_when_nothing_is_left(self):
+        skips = [{"id": f"s{n}", "kind": "trial", "emotion": "불안", "action": a, "answer": "다른 걸 할래",
+                  "after_seq": 99} for n, a in enumerate(["산책·운동", "청소·정리", "사람 만나기", "눕기·자기"])]
         new = rec("과제", emotion="불안", reason="마감")
-        self.assertEqual(saved([rec("과제")], new, ASKED), [IDLE])
+        self.assertEqual(saved([rec("과제")], new, skips), [ASK])
 
     def test_not_when_something_is_known(self):
         new = rec("과제", emotion="불안", reason="마감")
@@ -257,8 +271,8 @@ class FirstSituationTest(unittest.TestCase):
 
     CASES = (
         ({}, [ASK]),
-        ({"emotion": "불안"}, [ASK]),
-        ({"emotion": "불안", "reason": "처음이라"}, [IDLE]),
+        ({"emotion": "불안"}, [DEMO, ASK]),
+        ({"emotion": "불안", "reason": "처음이라"}, [DEMO]),
         ({"emotion": "기쁨"}, [IDLE]),
         ({"planned": True, "date": "2026-12-10"}, [IDLE]),
     )

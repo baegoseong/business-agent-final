@@ -4,11 +4,11 @@ import json
 import unittest
 from pathlib import Path
 
-from pet.evaluation import run_pets
+from pet.evaluation import acted, run_pets
 from pet.service import PetService
 from pet.store import Store
 from tests.fakes import FakeAI
-from tests.helpers import (ASK, CHOICES, FOLLOW, GOOD_EMOTIONS, IDLE, NOW, day, fields,
+from tests.helpers import (ASK, CHOICES, COMPARE, DEMO, FOLLOW, GOOD_EMOTIONS, IDLE, NOW, PREDICT, day, fields,
                            rec)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -104,7 +104,7 @@ class TwoPetsTest(unittest.TestCase):
         for diary in self.spec["diaries"]:
             self.assertEqual(set(diary["expected"]), set(self.names))
             for choice in diary["expected"].values():
-                self.assertIn(choice, CHOICES)
+                self.assertIn(choice.split(":")[0], CHOICES)
             different += diary["expected"][first] != diary["expected"][second]
         self.assertGreaterEqual(different, 5)
 
@@ -120,8 +120,8 @@ class TwoPetsTest(unittest.TestCase):
                     service = PetService(store, FakeAI(fail_choose=True))
                     result = service.save_record(
                         dict(diary["fields"]), diary["diary"], NOW)
-                    self.assertEqual(result["decision"]["choice"],
-                                     diary["expected"][pet["name"]])
+                    expected = diary["expected"][pet["name"]]
+                    self.assertEqual(acted(result, expected), expected)
 
     def test_run_pets_scores_ten_out_of_ten(self):
         report = run_pets(self.spec, FakeAI(fail_choose=True))
@@ -130,7 +130,9 @@ class TwoPetsTest(unittest.TestCase):
 
 
 class FirstTimeTest(unittest.TestCase):
-    """요구 25: 처음 겪는 상황 5개에서는 되묻기나 가만히 있기만 나온다."""
+    """요구 25: 처음 겪는 상황 5개에서는 지난 기록이 필요한 따라 하기·예측하기·비교하기가 나오지 않는다.
+
+    힘든 기분이면 펫이 상황에 맞는 행동을 스스로 골라 먼저 해 보인다."""
 
     def test_five_new_situations(self):
         store = Store(None)
@@ -142,10 +144,10 @@ class FirstTimeTest(unittest.TestCase):
         service = PetService(store, ai)
         cases = [
             ("감정 없음", fields("발표·시험", "공부"), ASK),
-            ("나쁜 감정, 이유 없음", fields("과제", "폰 보기", "불안"), ASK),
-            # 짜증일 때 해 볼 행동을 아직 모르므로 그것을 묻는다(요구 37).
+            ("나쁜 감정, 이유 없음", fields("과제", "폰 보기", "불안"), DEMO),
+            # 짜증일 때 해 볼 행동을 아직 모르므로 펫이 새로 알아볼 행동을 고른다(요구 37).
             ("나쁜 감정, 이유 있음",
-             fields("일·알바", "먹기", "짜증", reason="손님이 많아서"), ASK),
+             fields("일·알바", "먹기", "짜증", reason="손님이 많아서"), DEMO),
             ("좋은 감정", fields("인간관계", "사람 만나기", "기쁨"), IDLE),
             ("예정", fields("휴식", date="2026-12-10", planned=True), IDLE),
         ]
@@ -153,7 +155,8 @@ class FirstTimeTest(unittest.TestCase):
         for label, values, expected in cases:
             with self.subTest(label):
                 result = service.save_record(values, label, NOW)
-                self.assertEqual(result["candidates"], [expected])
+                self.assertEqual(result["candidates"][0], expected)
+                self.assertFalse({FOLLOW, PREDICT, COMPARE} & set(result["candidates"]))
                 self.assertEqual(result["decision"]["choice"], expected)
         self.assertEqual(ai.count("choose"), 0)
 

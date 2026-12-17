@@ -665,11 +665,16 @@ function renderQuestion(question, box = $("#question"), followup = false) {
   };
 
   const decideTrial = async (emotion, action, answer) => {
-    await api("/api/answers/trial", { emotion, action, answer });
+    const saved = (await api("/api/answers/trial", { emotion, action, answer })).answer;
     box.replaceChildren();
     if (answer === "해 볼게") {
       plan(`이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
       say("한번 해 보자!");
+    } else if (saved.next) {
+      // 펫이 그 행동을 빼고 다음 후보를 스스로 골랐다.
+      plan(`${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
+      say("그럼 이건 어때?");
+      askTrial(emotion, saved.next.action);
     } else {
       plan(`${josa(talk(action), "은", "는")} 이번엔 안 하기로 했어.`);
       say("다른 게 더 끌려.");

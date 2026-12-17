@@ -18,7 +18,7 @@ CHECK = "확인하기"
 
 
 class LoopTest(unittest.TestCase):
-    """요구 40: 묻기 → 먼저 해 보이기 → [해 볼게] → 결과 3번 → 결론."""
+    """요구 40: 펫이 고르기 → 먼저 해 보이기 → [해 볼게] → 결과 3번 → 결론."""
 
     def setUp(self):
         self.ai = FakeAI(fail_choose=True)
@@ -31,15 +31,11 @@ class LoopTest(unittest.TestCase):
         return self.service.save_record(values, "일기", NOW + timedelta(days=self.number))
 
     def test_one_full_round(self):
-        first = self.save("불안")
-        self.assertEqual(first["decision"]["choice"], ASK)
-        self.assertEqual(first["reaction"]["question"]["kind"], "helps")
-        self.service.answer_helps("불안", "산책·운동", NOW)
-
         for outcome in ("나아졌어", "나아졌어", "그대로였어"):
             offered = self.save("불안")
             self.assertEqual(offered["decision"]["choice"], DEMO)
-            self.assertEqual(offered["reaction"]["pose"], "산책·운동")
+            self.assertEqual(offered["reaction"]["question"]["action"], "산책·운동")
+            self.assertEqual(offered["reaction"]["expression"], "불안")
             self.assertEqual(offered["reaction"]["question"]["kind"], "trial")
             self.service.answer_trial("불안", "산책·운동", "해 볼게", NOW)
 
@@ -92,11 +88,17 @@ class LoopTest(unittest.TestCase):
         self.assertEqual(opened["decision"]["choice"], CHECK)
         self.assertEqual(opened["reaction"]["question"]["options"], ["나아졌어", "그대로였어", "못 했어"])
 
-    def test_skip_then_ask_nothing_more(self):
+    def test_skip_then_pick_another(self):
+        """[다른 걸 할래]라고 하면 그 행동은 빼고 펫이 다른 것을 고른다."""
         self.service.answer_helps("짜증", "먹기", NOW)
-        self.assertEqual(self.save("짜증")["decision"]["choice"], DEMO)
-        self.service.answer_trial("짜증", "먹기", "다른 걸 할래", NOW)
-        self.assertEqual(self.save("짜증")["decision"]["choice"], IDLE)
+        first = self.save("짜증")
+        self.assertEqual(first["reaction"]["question"]["action"], "먹기")
+        skipped = self.service.answer_trial("짜증", "먹기", "다른 걸 할래", NOW)
+        self.assertEqual(skipped["next"]["action"], "산책·운동")  # 펫이 바로 다음 후보를 고른다
+        self.assertTrue(skipped["next"]["plan"].startswith("이번엔 산책을 해 보기로 했어."))
+        again = self.save("짜증")
+        self.assertEqual(again["decision"]["choice"], DEMO)
+        self.assertNotEqual(again["reaction"]["question"]["action"], "먹기")
 
     def test_one_trial_at_a_time(self):
         self.service.answer_trial("불안", "먹기", "해 볼게", NOW)
@@ -232,7 +234,7 @@ class SuggestWordsTest(unittest.TestCase):
             {**fields("기타", "산책·운동", "편안", date="2026-11-01"), "diary": "고민"},
         ])
         plan = service.save_record(fields("기타", None, "불안", reason="집 고민"), "고민돼", NOW)["decision"]["plan"]
-        self.assertEqual(plan, "산책하면서 생각을 정리해 보는 건 어때? 전에 불안할 때 산책했더니 괜찮아졌잖아. 내가 먼저 해 볼게!")
+        self.assertEqual(plan, "이번엔 산책을 해 보기로 했어. 전에 불안할 때 산책했더니 괜찮아졌거든.")
 
 
 class ActionTextTest(unittest.TestCase):
@@ -310,17 +312,37 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(decision["choice"], "기억하기")
         self.assertEqual(decision["heart"], "자책")
         self.assertEqual(decision["insight"], "시험이나 발표 때도 사람을 만난 날은 기분이 좋았지.")
-        self.assertEqual(decision["plan"], "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어. 뭘 하면 좋을지 적어 볼래.")
+        self.assertEqual(decision["plan"], "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어. "
+                                           "이번엔 사람 만나기를 해 보기로 했어. 기분 좋았던 날에 했던 거니까.")
         self.assertEqual(decision["mirror"], {"when": "마지막 시험이 끝났는데", "me": "실수 하나에 나를 탓하고 있어"})
         self.assertEqual(saved["reaction"]["speech"], "그래도 끝까지 해냈잖아…")
-        self.assertEqual(saved["reaction"]["question"]["kind"], "plan")
+        self.assertEqual(saved["reaction"]["question"]["kind"], "trial")
+        self.assertEqual(saved["reaction"]["question"]["action"], "사람 만나기")
+
+    def test_face_follows_today_and_both_reasons_show(self):
+        """표정은 오늘의 나를 따르고, 고른 행동의 근거가 기억과 다르면 ②에 함께 보인다."""
+        ai = FakeAI(extract={"heart": "자책", "scenes": [{"situation": "발표·시험", "emotion": "우울", "action": None,
+                                                         "time_slot": "저녁", "reason": "말이 꼬여서",
+                                                         "planned": False}]})
+        service = PetService(Store(None), ai)
+        service.save_record(fields("발표·시험", "공부", "기쁨", date="2026-11-20"), "공부를 마쳤다", NOW)
+        service.store.add_records([
+            {**fields("과제", None, "불안", date="2026-11-21"), "diary": "불안하다 걸었다"},
+            {**fields("과제", "산책·운동", "편안", date="2026-11-21"), "diary": "불안하다 걸었다"},
+        ])
+        service.answer_helps("우울", None, NOW)
+        saved = service.tell("발표에서 말이 꼬여서 나 때문에 점수가 깎인 것 같아", "2026-12-08", NOW)
+        self.assertEqual(saved["reaction"]["expression"], "우울")
+        self.assertEqual(saved["reaction"]["question"]["action"], "산책·운동")
+        self.assertEqual(saved["decision"]["insight"], "시험이나 발표 때도 공부를 마친 날은 기분이 좋았지. "
+                                                       "불안할 때 산책을 하고 나아진 적도 있었어.")
 
     def test_without_a_title_uses_set_words(self):
         decision = self.exam_day({"heart": "자책"})["decision"]
         self.assertEqual(decision["mirror"], {"when": "오늘은", "me": "자꾸 나를 탓하게 돼"})
 
     def test_other_hearts_keep_the_usual_order(self):
-        self.assertEqual(self.exam_day({"heart": "걱정"})["decision"]["choice"], "비교하기")
+        self.assertEqual(self.exam_day({"heart": "걱정"})["decision"]["choice"], DEMO)
 
 
 class MirrorEvaluationTest(unittest.TestCase):
@@ -369,8 +391,9 @@ class SamePetDifferentNotebookTest(unittest.TestCase):
         told = PetService(Store(None))
         told.answer_helps("불안", "청소·정리", NOW)
         values = fields("과제", None, "불안", reason="마감")
-        self.assertEqual(quiet.save_record(dict(values), "일기", NOW)["decision"]["choice"], IDLE)
-        self.assertEqual(told.save_record(dict(values), "일기", NOW)["decision"]["choice"], DEMO)
+        quiet_pick = quiet.save_record(dict(values), "일기", NOW)["reaction"]["question"]["action"]
+        told_pick = told.save_record(dict(values), "일기", NOW)["reaction"]["question"]["action"]
+        self.assertEqual((quiet_pick, told_pick), ("산책·운동", "청소·정리"))
 
 
 class WelcomeTest(unittest.TestCase):

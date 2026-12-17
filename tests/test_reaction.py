@@ -2,6 +2,8 @@
 
 import unittest
 
+from pet.experiment import EXPLORE
+
 from pet import constants
 from pet.reaction import build_reaction
 from pet.records import pose_of
@@ -209,23 +211,25 @@ class DemonstrateReactionTest(ReactionCase):
     def test_shows_the_action_that_helped_after_the_bad_feeling(self):
         history = self.scenes(1, "산책·운동")
         reaction = self.demonstrate(history)
-        self.assertEqual(reaction["pose"], "산책·운동")
+        self.assertEqual(reaction["question"]["action"], "산책·운동")
+        # 펫은 거울이라 표정과 자세는 오늘의 나(불안, 폰 보기)를 따른다.
+        self.assertEqual((reaction["pose"], reaction["expression"]), ("폰 보기", "불안"))
         self.assertEqual(reaction["evidence_ids"], [history[1]["id"]])
         self.assertEqual(reaction["question"]["kind"], "trial")
         self.assertEqual(reaction["question"]["options"], ["해 볼게", "다른 걸 할래"])
 
     def test_more_good_results_win(self):
         history = self.scenes(1, "먹기") + self.scenes(2, "산책·운동") + self.scenes(3, "산책·운동")
-        self.assertEqual(self.demonstrate(history)["pose"], "산책·운동")
+        self.assertEqual(self.demonstrate(history)["question"]["action"], "산책·운동")
 
     def test_then_fewer_results_to_learn_more(self):
         history = self.scenes(1, "먹기") + self.scenes(2, "산책·운동") + self.scenes(3, "산책·운동", "피곤") \
             + self.scenes(4, "산책·운동")
-        self.assertEqual(self.demonstrate(history)["pose"], "먹기")
+        self.assertEqual(self.demonstrate(history)["question"]["action"], "먹기")
 
     def test_what_the_user_said_helps(self):
         answers = [{"id": "a1", "kind": "helps", "emotion": "불안", "action": "청소·정리"}]
-        self.assertEqual(self.demonstrate([], answers)["pose"], "청소·정리")
+        self.assertEqual(self.demonstrate([], answers)["question"]["action"], "청소·정리")
 
 
 class IdleReactionTest(ReactionCase):
@@ -282,7 +286,9 @@ class EvidenceDiaryTest(unittest.TestCase):
         demonstrated = self.save(2, "힘든 날", action=None, emotion="불안", reason="마감")
         self.assertEqual(demonstrated["decision"]["choice"], DEMO)
         self.assert_evidence_diaries(demonstrated)
-        self.service.answer_helps("피곤", None, NOW)  # 피곤할 때 해 볼 행동은 묻지 않게
+        for action in EXPLORE["피곤"]:  # 피곤할 때 펫이 고를 것이 남지 않게
+            self.service.answer_trial("피곤", action, "다른 걸 할래", NOW)
+        self.service.answer_helps("피곤", None, NOW)  # 해 볼 행동도 묻지 않게
         compared = self.save(3, "지친 날", action=None, emotion="피곤", reason="밤새서")
         self.assertEqual(compared["decision"]["choice"], COMPARE)
         self.assert_evidence_diaries(compared)
