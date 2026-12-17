@@ -268,7 +268,8 @@ class PetService:
     def letterbox(self) -> dict:
         """최근 편지 10통(최근 것부터)과 안 읽은 수."""
         letters = list(reversed(self.store.letters))
-        return {"letters": letters[:10], "unread": sum(not item.get("read") for item in letters)}
+        times = getattr(self, "checkin_times", None) or {"morning": "09:00", "evening": "21:00"}
+        return {"letters": letters[:10], "unread": sum(not item.get("read") for item in letters), "times": times}
 
     def read_letters(self) -> dict:
         self.store.mark_letters_read()

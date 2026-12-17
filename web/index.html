@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="shell">
   <div class="sky">
     <header>
       <div class="top">
@@ -43,6 +44,7 @@
             <span class="app-name">기록</span>
           </button>
         </nav>
+        <div id="rail-status" class="rail-status" aria-live="polite"></div>
         <button type="button" id="change-pet" aria-expanded="false" aria-controls="chooser">
           <span id="pet-face" class="app app-face" aria-hidden="true"></span>
           <span class="app-name">펫 바꾸기</span>
@@ -65,8 +67,7 @@
 
     <section id="view-write" hidden>
       <p id="notice" class="notice" hidden></p>
-      <div class="page">
-        <div class="rings" aria-hidden="true"></div>
+      <div class="page write-page">
         <div class="page-head">
           <label class="date-field">날짜
             <input type="date" id="date">
@@ -86,20 +87,13 @@
     </section>
 
     <section id="view-room">
-      <aside id="letterbox" class="letterbox" aria-live="polite">
-        <div class="letter-head">
-          <h2>펫의 편지</h2>
-          <div class="letter-tools">
-            <button type="button" id="notify" class="mini" hidden>알림 받기</button>
-            <button type="button" class="mini" data-checkin="morning">아침 편지 지금 받기</button>
-            <button type="button" class="mini" data-checkin="evening">저녁 편지 지금 받기</button>
-          </div>
+      <article class="page room-page">
+        <div class="picture cover">
+          <p id="bubble" class="bubble" aria-live="polite">…</p>
+          <div id="pet" class="drawing"></div>
         </div>
-        <div id="letter"></div>
-        <details id="old-letters" hidden><summary>지난 편지</summary><ol></ol></details>
-      </aside>
-      <article class="page">
-        <div class="rings" aria-hidden="true"></div>
+        <div class="doc-body">
+        <div id="pg-icon" class="pg-icon" aria-hidden="true"></div>
         <div class="page-head">
           <p id="when" class="when"></p>
           <div id="moods" class="moods" role="img"></div>
@@ -112,10 +106,8 @@
           <p id="following" class="following" hidden>장면을 따라 하는 중이에요</p>
           <button type="button" id="to-reaction" class="btn option" hidden>펫의 반응 보기</button>
         </div>
-        <div class="picture">
-          <p id="bubble" class="bubble" aria-live="polite">…</p>
-          <div id="pet" class="drawing"></div>
-        </div>
+        <dl id="props" class="props"></dl>
+        <div id="words" class="manuscript"></div>
         <div id="reply" class="reply" hidden>
           <ol id="flow" class="flow">
             <li id="flow-now-step">
@@ -143,10 +135,21 @@
             <ul id="think-steps" class="think-steps"></ul>
           </details>
         </div>
-        <div id="words" class="manuscript"></div>
         <p id="what" class="what"></p>
         <p id="felt-because" class="sub" hidden></p>
         <button type="button" id="go-write" class="btn primary" hidden>일기 쓰러 가기</button>
+        </div>
+
+        <aside id="letterbox" class="letterbox" aria-label="펫의 편지" aria-live="polite">
+          <div id="letter"></div>
+          <details id="old-letters" hidden><summary>지난 편지</summary><ol></ol></details>
+          <div class="letter-tools">
+            <button type="button" id="notify" class="mini" hidden>알림 받기</button>
+            <span class="mini-label">지금 받기</span>
+            <button type="button" class="mini" data-checkin="morning">아침 편지</button>
+            <button type="button" class="mini" data-checkin="evening">저녁 편지</button>
+          </div>
+        </aside>
       </article>
 
       <div id="strip-box" hidden>
@@ -164,11 +167,24 @@
     </section>
 
     <section id="view-me" hidden>
-      <div id="journal" class="journal"></div>
-      <div id="notebook" class="notebook"></div>
-      <div id="patterns"></div>
+      <div class="db-head">
+        <span id="db-icon" class="db-icon" aria-hidden="true"></span>
+        <h2 class="db-title">나의 기록</h2>
+      </div>
+      <p class="sub db-desc">펫이 비춘 하루들과, 펫이 알아보고 정리한 것들이에요.</p>
+      <div class="views" role="tablist" aria-label="기록 보기">
+        <button type="button" role="tab" class="view-tab" data-view="records" aria-selected="true">하루들</button>
+        <button type="button" role="tab" class="view-tab" data-view="notebook" aria-selected="false">실험 노트</button>
+        <button type="button" role="tab" class="view-tab" data-view="journal" aria-selected="false">펫의 일지</button>
+        <button type="button" role="tab" class="view-tab" data-view="patterns" aria-selected="false">반복한 모습</button>
+      </div>
+      <div id="records" class="db-view" data-view="records"></div>
+      <div id="notebook" class="notebook db-view" data-view="notebook" hidden></div>
+      <div id="journal" class="journal db-view" data-view="journal" hidden></div>
+      <div id="patterns" class="db-view" data-view="patterns" hidden></div>
     </section>
   </main>
+  </div>
 
   <script src="pets.js"></script>
   <script src="app.js"></script>

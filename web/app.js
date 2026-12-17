@@ -89,6 +89,7 @@ async function api(path, body) {
   const response = await fetch(path, init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "요청에 실패했어요.");
+  if (body !== undefined && /\/api\/(answers|diaries|checkin)/.test(path)) setTimeout(refreshRail, 0);
   return data;
 }
 
@@ -302,19 +303,31 @@ function renderMoods(box, emotion) {
   box.setAttribute("aria-label", emotion ? `기분: ${emotion}` : "기분: 아직 모름");
 }
 
-// 원고지: 한 칸에 한 글자.
+// 내가 쓴 말: 손글씨 인용 블록
 function renderManuscript(text) {
-  const box = $("#words");
-  const chars = [...text.replace(/\s+/g, " ").trim()];
-  const columns = narrow.matches ? 11 : 16;
-  box.style.setProperty("--columns", columns);
-  box.replaceChildren(el("span", text, "sr-only"));
-  const total = Math.ceil(chars.length / columns) * columns;
-  for (let i = 0; i < total; i += 1) {
-    const cell = el("span", chars[i] || "", "cell");
-    cell.setAttribute("aria-hidden", "true");
-    box.append(cell);
-  }
+  $("#words").replaceChildren(el("blockquote", `"${text.replace(/\s+/g, " ").trim()}"`, "my-words"));
+}
+
+// 노션 속성처럼: 이름과 값 한 줄씩
+const PROP_ICONS = {
+  "날짜": '<rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/>',
+  "기분": '<path d="M3 10a4 4 0 0 1 1-7.5A4.5 4.5 0 0 1 12.5 5 3 3 0 0 1 12 11H4"/>',
+  "마음": '<path d="M8 14S2 10 2 6a3 3 0 0 1 6-1 3 3 0 0 1 6 1c0 4-6 8-6 8z"/>',
+  "상황": '<circle cx="8" cy="8" r="6"/><path d="M8 4v4l3 2"/>',
+  "한 일": '<path d="M3 8h10M8 3v10"/>',
+  "이유": '<path d="M2 4h12M2 8h8M2 12h10"/>',
+};
+const MOOD_CLASS = { 기쁨: "joy", 편안: "calm", 불안: "anx", 우울: "blue", 짜증: "mad", 피곤: "tired" };
+function tag(text, kind = "plain") {
+  return el("span", text, `tag ${kind}`);
+}
+function addProp(box, name, value) {
+  const dt = el("dt");
+  dt.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${PROP_ICONS[name] || ""}</svg>`;
+  dt.append(name);
+  const dd = el("dd");
+  dd.append(value);
+  box.append(dt, dd);
 }
 
 // 그림일기의 날짜, 기분, 내가 쓴 말
@@ -326,6 +339,18 @@ function renderPage(record) {
       ? `${dayName(record.date)}, 앞둔 일`
       : `${dayName(record.date)} ${record.time_slot}`;
   renderMoods($("#moods"), empty ? null : record.emotion);
+  $("#pg-icon").innerHTML = draw("기본", empty ? "기본" : record.emotion || "기본", "face");
+  const props = $("#props");
+  props.replaceChildren();
+  props.hidden = empty;
+  if (!empty) {
+    addProp(props, "날짜", $("#when").textContent);
+    addProp(props, "기분", record.emotion ? tag(record.emotion, MOOD_CLASS[record.emotion]) : el("span", "아직 몰라요", "dim"));
+    addProp(props, "상황", tag(record.planned ? `${record.situation}, 앞둔 일` : record.situation));
+    const did = { 기타: "그 밖의 일", undefined: "없음", null: "없음" }[record.action] || record.action;
+    addProp(props, "한 일", record.action ? did : el("span", "없음", "dim"));
+    if (record.reason) addProp(props, "이유", record.reason);
+  }
   const words = $("#words");
   words.classList.toggle("plain", empty);
   if (empty) words.replaceChildren("오늘을 들려주면 여기에 그림일기가 생겨요.");
@@ -531,6 +556,10 @@ function renderFlow(basis, decision) {
       !past && decision.heart ? `마음 ${decision.heart}` : null,
       basis.planned ? null : `한 일 ${{ 기타: "그 밖의 일", undefined: "없음", null: "없음" }[basis.action] || basis.action}`,
     ].filter(Boolean).join(", "), "flow-facts"));
+  }
+  if (basis && !past && decision.heart && !$("#props").querySelector("[data-heart]")) {
+    addProp($("#props"), "마음", tag(decision.heart, "heart"));
+    $("#props").lastElementChild.dataset.heart = "1";
   }
   $("#flow-insight").textContent = decision.insight;
   $("#flow-plan-title").textContent = decision.choice === "예측하기" ? "이번엔 어떻게 할까?" : "펫이 정한 것";
@@ -985,6 +1014,52 @@ function renderPreview() {
 const FEEL_WHEN = { "불안": "불안할 때", "우울": "우울할 때", "짜증": "짜증 날 때", "피곤": "피곤할 때" };
 
 // 펫의 실험 노트: 기분마다 알아낸 것, 알아보는 중인 것, 아직 모르는 것.
+// 기록 화면의 보기 탭
+function showDbView(name) {
+  document.querySelectorAll(".view-tab").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.view === name)));
+  document.querySelectorAll(".db-view").forEach((view) => { view.hidden = view.dataset.view !== name; });
+}
+
+// 하루들: 일기 한 편이 한 줄. 장면이 여럿이면 기분의 흐름을 보여 준다.
+function renderRecordsTable(records) {
+  const box = $("#records");
+  box.replaceChildren();
+  const entries = new Map();
+  records.forEach((record) => {
+    const key = record.entry || record.id;
+    if (!entries.has(key)) entries.set(key, []);
+    entries.get(key).push(record);
+  });
+  const rows = [...entries.values()]
+    .map((scenes) => scenes.sort((a, b) => a.seq - b.seq))
+    .sort((a, b) => (b[0].date.localeCompare(a[0].date)) || (b[0].seq - a[0].seq));
+  if (!rows.length) {
+    box.append(el("p", "아직 들려준 일기가 없어요. 일기를 쓰면 하루가 한 줄씩 쌓여요.", "sub"));
+    return;
+  }
+  const table = el("table", null, "db-table");
+  const head = el("tr");
+  ["날짜", "일기", "기분", "상황", "한 일"].forEach((name) => head.append(el("th", name)));
+  table.append(head);
+  const unique = (values) => [...new Set(values.filter(Boolean))];
+  rows.forEach((scenes) => {
+    const main = scenes[mainIndex(scenes)];
+    const row = el("tr");
+    row.append(el("td", `${dayName(scenes[0].date).replace(/요일$/, "")}${scenes[0].planned ? ", 앞둔 일" : ""}`, "date"));
+    const title = el("td", null, "ttl");
+    const face = el("span", null, "face");
+    face.innerHTML = draw("기본", main.emotion || "기본", "face");
+    title.append(face, short(main.quote || main.diary || "", 34));
+    row.append(title);
+    const moods = el("td");
+    unique(scenes.map((r) => r.emotion)).forEach((mood) => moods.append(tag(mood, MOOD_CLASS[mood])));
+    row.append(moods, el("td", unique(scenes.map((r) => r.situation)).join(", ")),
+      el("td", unique(scenes.map((r) => r.action)).join(", ") || "없음"));
+    table.append(row);
+  });
+  box.append(table, el("p", `일기 ${rows.length}편`, "db-count"));
+}
+
 // 펫의 일지: 펫이 본 것 → 정한 것 → 한 것 → 기다리는 것을 최근 것부터 보여 준다.
 function renderJournal(journal) {
   const box = $("#journal");
@@ -1010,51 +1085,98 @@ function renderJournal(journal) {
   box.append(list);
 }
 
+// 실험 노트: 알아보는 중 / 도움이 돼 / 도움이 안 돼 세 칸의 보드
+function resultDots(row) {
+  const dots = el("span", null, "dots");
+  const total = Math.max(3, row.good + row.bad);
+  for (let i = 0; i < total; i += 1) {
+    dots.append(el("i", null, i < row.good ? "good" : i < row.good + row.bad ? "bad" : ""));
+  }
+  return dots;
+}
 function renderNotebook(book) {
   const box = $("#notebook");
-  box.replaceChildren(el("h2", "펫의 실험 노트"),
-    el("p", "펫은 힘든 기분일 때 무엇을 하면 나아지는지 알아보고 있어요. 결과가 3번 모이면 결론을 내요.", "sub"));
-  if (book.pending) {
-    box.append(el("p", `결과를 기다리는 실험: ${FEEL_WHEN[book.pending.emotion]} ${book.pending.action}`, "pending"));
-  }
-  const grid = el("div", null, "notebook-grid");
-  if (book.good_reasons.length) {
-    const card = el("article", null, "note good-reasons");
-    card.append(el("h3", "기분이 좋았던 이유"));
-    const list = document.createElement("ul");
-    book.good_reasons.forEach((item) => {
-      list.append(el("li", `${dayName(item.date)}: ${item.reason}`, "known good"));
-    });
-    card.append(list);
-    grid.append(card);
-  }
+  box.replaceChildren(el("p", "힘든 기분일 때 무엇을 하면 나아지는지, 펫이 하나씩 해 보고 적어 둬요. 결과가 3번 모이면 결론을 내요.", "sub"));
+  const lanes = [
+    { name: "알아보는 중", kind: "trying", cards: [] },
+    { name: "도움이 돼", kind: "calm", cards: [] },
+    { name: "도움이 안 돼", kind: "plain", cards: [] },
+  ];
   book.emotions.forEach((entry) => {
-    const card = el("article", null, "note");
-    card.append(el("h3", FEEL_WHEN[entry.emotion]));
-    const list = document.createElement("ul");
-    entry.known.forEach((row) => {
-      list.append(el("li", `${row.action}: ${row.conclusion} (${row.text})`, row.conclusion === "도움이 됐다" ? "known good" : "known bad"));
-    });
-    entry.learning.forEach((row) => {
-      const said = row.said && !(row.good + row.bad) ? "말해 준 것, " : "";
-      list.append(el("li", `${row.action}: 알아보는 중 (${said}${row.text})`, "learning"));
-    });
-    if (!list.children.length) {
-      list.append(el("li", "아직 모름. 이 기분일 때 펫이 해 볼 행동을 골라 알아볼게요.", "unknown"));
-    }
-    card.append(list);
-    grid.append(card);
+    entry.learning.forEach((row) => lanes[0].cards.push({ emotion: entry.emotion, row }));
+    entry.known.forEach((row) => lanes[row.conclusion === "도움이 됐다" ? 1 : 2].cards.push({ emotion: entry.emotion, row }));
   });
-  box.append(grid);
+  if (book.pending && !lanes[0].cards.some((c) => c.emotion === book.pending.emotion && c.row.action === book.pending.action)) {
+    lanes[0].cards.unshift({ emotion: book.pending.emotion, row: { action: book.pending.action, good: 0, bad: 0 } });
+  }
+  const board = el("div", null, "board");
+  lanes.forEach((lane) => {
+    const column = el("div", null, `lane ${lane.kind}`);
+    const head = el("div", null, "lane-head");
+    head.append(tag(lane.name, lane.kind), el("span", String(lane.cards.length)));
+    column.append(head);
+    lane.cards.forEach(({ emotion, row }) => {
+      const card = el("article", null, "card");
+      const waiting = book.pending && book.pending.emotion === emotion && book.pending.action === row.action;
+      if (waiting) card.classList.add("waiting");
+      card.append(el("h4", `${FEEL_WHEN[emotion]} ${talk(row.action)}`));
+      const kv = el("div", null, "kv");
+      const result = el("span");
+      result.append(resultDots(row), ` ${row.good + row.bad ? `${row.good + row.bad}번 중 ${row.good}번 나아짐` : "아직 결과 없음"}`);
+      kv.append(el("span", "결과"), result);
+      if (waiting) kv.append(el("span", "지금"), el("span", "결과를 기다리는 중"));
+      else if (row.said) kv.append(el("span", "처음"), el("span", "내가 말해 준 것"));
+      card.append(kv);
+      column.append(card);
+    });
+    if (lane.kind === "trying") column.append(el("p", "힘든 날에 펫이 다음 실험을 골라요.", "lane-note"));
+    board.append(column);
+  });
+  box.append(board);
+  if (book.good_reasons.length) {
+    const reasons = el("div", null, "good-reasons");
+    reasons.append(el("h3", "기분이 좋았던 이유"));
+    const list = document.createElement("ul");
+    book.good_reasons.forEach((item) => list.append(el("li", `${dayName(item.date)}: ${item.reason}`)));
+    reasons.append(list);
+    box.append(reasons);
+  }
+}
+
+// 왼쪽 탭의 "펫이 지금 하는 일"
+async function refreshRail() {
+  try {
+    const [book, box] = await Promise.all([api("/api/notebook"), api("/api/letters")]);
+    const rail = $("#rail-status");
+    rail.replaceChildren(el("h3", "펫이 지금 하는 일"));
+    const stat = (name, value) => {
+      const item = el("div", null, "stat");
+      item.append(el("span", name, "stat-name"), value);
+      rail.append(item);
+    };
+    stat("기다리는 실험", el("span", book.pending ? `${FEEL_WHEN[book.pending.emotion]} ${talk(book.pending.action)}` : "없어요", "stat-value"));
+    const known = book.emotions.flatMap((e) => e.known.filter((r) => r.conclusion === "도움이 됐다").map((r) => `${FEEL_WHEN[e.emotion]} ${talk(r.action)}`));
+    stat("알아낸 것", el("span", known.length ? known[0] : "아직 없어요", "stat-value"));
+    const now = new Date().toTimeString().slice(0, 5);
+    const times = box.times || { morning: "09:00", evening: "21:00" };
+    const next = now < times.morning ? `오늘 아침 ${times.morning}` : now < times.evening ? `오늘 저녁 ${times.evening}` : `내일 아침 ${times.morning}`;
+    stat("다음 편지", el("span", next, "stat-value"));
+  } catch (error) { /* 왼쪽 탭은 없어도 된다. */ }
 }
 
 // ── 펫의 편지: 아침·저녁에 펫이 스스로 기록을 살펴보고 남긴 편지 ──────────────
 const SLOT_TIME = { morning: "아침", evening: "저녁" };
 let lastLetterId = null;
 
+// 편지 안의 답과 단추는 추신과 서명 위에 둔다.
+function letterInsert(box, node) {
+  const after = box.querySelector(".letter-noticed");
+  if (after) box.insertBefore(node, after);
+  else box.append(node);
+}
 function letterAnswer(box, text) {
   box.querySelector(".letter-actions")?.remove();
-  box.append(el("p", text, "letter-done"));
+  letterInsert(box, el("p", text, "letter-done"));
 }
 
 function renderLetterQuestion(letter, box) {
@@ -1093,27 +1215,37 @@ function renderLetterQuestion(letter, box) {
   } else if (q.kind === "write") {
     button("일기 쓰러 가기", async () => showTab("write"));
   }
-  box.append(row);
+  letterInsert(box, row);
 }
 
-function renderLetters({ letters, unread }) {
+function renderLetters({ letters, unread, times = { morning: "09:00", evening: "21:00" } }) {
   const badge = $("#unread");
   badge.textContent = unread ? String(unread) : "";
   badge.hidden = !unread;
   const box = $("#letter");
   box.replaceChildren();
   if (!letters.length) {
-    box.append(el("p", "아직 편지가 없어요. 펫이 아침과 저녁에 스스로 기록을 살펴보고 편지를 남겨요.", "sub"));
+    // 아직 편지가 없으면 접힌 봉투
+    const empty = el("article", null, "letter letter-empty");
+    empty.innerHTML = `<svg class="envelope" viewBox="0 0 120 80" aria-hidden="true"><rect x="4" y="6" width="112" height="70" rx="6"/><path d="M6 10l54 38 54-38"/></svg>`;
+    empty.append(el("p", `아직 편지가 없어요. 아침 ${times.morning.replace(/^0/, "")}에 펫이 써 둘게요.`, "letter-plan"));
+    box.append(empty);
     $("#old-letters").hidden = true;
     return;
   }
   const [latest, ...older] = letters;
   const card = el("article", null, `letter ${latest.read ? "" : "letter-new"}`);
-  card.append(el("p", `${dayName(latest.date)} ${SLOT_TIME[latest.slot]} · ${latest.at.slice(11, 16)}`, "letter-when"));
+  if (!latest.read) card.append(el("span", null, "seal"));
+  const stamp = el("span", null, "stamp");
+  stamp.innerHTML = draw("기본", "기쁨", "face");
+  card.append(stamp);
+  card.append(el("h3", `${SLOT_TIME[latest.slot]} 편지`, "letter-title"));
+  card.append(el("p", `${dayName(latest.date)} ${latest.at.slice(11, 16)}`, "letter-when"));
   card.append(el("p", latest.plan, "letter-plan"));
-  card.append(el("p", `펫이 살펴본 것: ${latest.noticed}`, "letter-noticed"));
   // 질문은 아직 답하지 않은 가장 최근 편지에만 단추를 단다.
   if (!latest.read || lastLetterId === null) renderLetterQuestion(latest, card);
+  card.append(el("p", `추신. ${latest.noticed}`, "letter-noticed"));
+  card.append(el("p", `${josa(PETS[state.pet] ? PETS[state.pet].name : "펫", "이", "가")}`, "letter-sign"));
   box.append(card);
   const old = $("#old-letters");
   old.hidden = !older.length;
@@ -1168,6 +1300,8 @@ async function loadPatterns() {
       api("/api/patterns"), loadRecords(), api("/api/notebook"), api("/api/journal")]);
     renderJournal(journal);
     renderNotebook(book);
+    renderRecordsTable(state.records);
+    $("#db-icon").innerHTML = draw("기본", "기쁨", "face");
     box.replaceChildren();
     if (!patterns.length) {
       box.append(el("h2", "반복한 모습"), el("p", "아직 알게 된 반복이 없어요. 같은 상황에서 같은 행동을 서로 다른 날 3번 적으면 여기에 보여요.", "sub"));
@@ -1214,6 +1348,8 @@ async function start() {
   });
 
   setupLetters();
+  refreshRail();
+  document.querySelectorAll(".view-tab").forEach((tab) => tab.addEventListener("click", () => showDbView(tab.dataset.view)));
 
   const chosen = storedPet();
   if (chosen) state.pet = chosen;

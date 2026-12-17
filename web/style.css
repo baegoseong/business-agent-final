@@ -454,54 +454,6 @@ textarea {
 .journal-rows dt { font-weight: 700; color: var(--soft); }
 .journal-rows dd { margin: 0; }
 
-/* 기록 화면: 넓은 화면에서는 일지 · 실험 노트 · 반복한 모습을 세 칸으로 한 눈에 본다.
-   칸마다 화면 높이에 맞추고 안에서만 스크롤한다. 좁은 화면은 위아래로 쌓는다. */
-@media (min-width: 1000px) {
-  main:has(> #view-me:not([hidden])) { max-width: 1280px; }
-  #view-me:not([hidden]) {
-    display: grid;
-    grid-template-columns: 1.2fr 1fr 1fr;
-    gap: 16px;
-    align-items: stretch;
-    margin-top: 12px;
-  }
-  #view-me > div {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    height: calc(100vh - 310px);  /* 위의 간판과 메뉴를 뺀 높이 */
-    min-height: 420px;
-    margin: 0;
-    padding: 4px 14px 12px;
-    background: rgba(255, 255, 255, 0.55);
-    border: 3px solid var(--edge);
-    border-radius: var(--hand-box);
-    overflow-y: auto;
-  }
-  #view-me > div > h2 {
-    position: sticky;
-    top: -4px;
-    z-index: 1;
-    margin: 0 -14px 4px;
-    padding: 12px 14px 8px;
-    background: var(--snow);
-    border-bottom: 2px solid var(--edge);
-  }
-  #view-me .sub { margin-top: 0; font-size: 0.88rem; }
-  .journal-list { max-height: none; overflow: visible; }
-  .notebook-grid { grid-template-columns: 1fr; gap: 8px; }
-  #patterns .pattern { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 2px dashed var(--edge); }
-  #patterns .pattern:last-child { border-bottom: 0; }
-  #patterns .pattern h2 { margin: 8px 0 0; font-size: 1.05rem; }
-  #patterns .past-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  #patterns .past { padding: 0 4px 6px; }
-  #patterns .past-date { padding: 4px 0; font-size: 0.75rem; }
-  #patterns .past-mood { margin: 6px 0 2px; font-size: 0.8rem; }
-  #patterns .past-words { font-size: 0.85rem; -webkit-line-clamp: 2; }
-  #patterns .past details { display: none; }
-  #patterns .tally { margin: 8px 0 0; font-size: 0.95rem; }
-}
-
 /* 펫의 편지 */
 .letterbox { margin: 16px 0; padding: 10px 16px 12px; background: var(--talk);
   border: 3px solid var(--talk-edge); border-radius: var(--hand-box); }
@@ -523,3 +475,235 @@ textarea {
 .tab { position: relative; }
 .unread { position: absolute; top: -6px; right: 2px; min-width: 22px; padding: 1px 6px;
   background: var(--red); color: #fff; border: 2px solid #fff; border-radius: 999px; font: 0.8rem var(--title); }
+
+/* ───────────────────────────────────────────────────────────────
+   노션 느낌: 왼쪽은 겨울 하늘 탭, 오른쪽은 흰 문서.
+   하루는 문서 한 장(커버, 아이콘, 제목, 속성, 인용, 블록), 기록은 보기 탭이 있는 데이터베이스.
+   ─────────────────────────────────────────────────────────────── */
+:root {
+  --ink-soft: #8c7f77;
+  --line-soft: #ece8e4;
+  --wash: #f7f6f3;
+  --pine: #2f6b5e;
+  --doc-pad: 96px;
+}
+main { background: #fff; }
+section { padding-top: 0; }
+.error { margin: 16px var(--doc-pad) 0; }
+main > .chooser { margin: 16px var(--doc-pad) 0; }
+
+/* 문서 안의 단추와 입력 칸: 조용하게 */
+main .btn {
+  font: 600 0.92rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  padding: 6px 14px; border: 1px solid #dcd6d0; border-radius: 6px; box-shadow: none; background: #fff;
+}
+main .btn:active:not(:disabled) { transform: none; box-shadow: none; background: var(--wash); }
+main .btn.primary { background: var(--pine); border-color: var(--pine); color: #fff; box-shadow: none; }
+main .option::before { display: none; }
+main input[type="text"], main input[type="date"] { border: 1px solid #dcd6d0; border-radius: 6px; }
+
+/* 태그 */
+.tag { display: inline-block; margin: 0 4px 2px 0; padding: 0 7px; border-radius: 4px; font-size: 0.85rem; line-height: 1.6; color: var(--cocoa); }
+.tag.joy { background: #ffe9a0; } .tag.calm { background: #c6eeda; } .tag.anx { background: #e2d4ff; }
+.tag.blue { background: #c3dafa; } .tag.mad { background: #ffcabf; } .tag.tired { background: #dfe2ee; }
+.tag.plain { background: var(--wash); } .tag.heart { background: #f6e3d8; } .tag.trying { background: #fde2dd; }
+.dim { color: var(--ink-soft); }
+
+/* 펫의 편지: 문서 맨 위 알림 줄 */
+.letterbox { margin: 0; padding: 8px var(--doc-pad) 10px; border: 0; border-bottom: 1px solid var(--talk-edge); border-radius: 0; }
+.letter-head h2 { font: 600 0.88rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: var(--ink-soft); }
+.letter { margin-top: 4px; padding: 2px 0 2px 12px; background: transparent; border: 0; border-left: 3px solid var(--edge-deep); border-radius: 0; }
+.letter.letter-new { border-left-color: var(--red); }
+.letter-plan { font-size: 1.2rem; }
+.mini { border-width: 1px; border-color: #dcd6d0; border-radius: 6px; font: 0.78rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+
+/* 오늘의 문서 */
+.room-page { margin: 0; padding: 0; background: none; border: 0; border-radius: 0; }
+.cover { height: 260px; border: 0; border-radius: 0; }
+.cover .drawing { height: 100%; display: flex; justify-content: center; }
+.cover .drawing > svg { width: auto; height: 100%; }
+.cover .bubble { top: 28px; left: calc(50% + 150px); right: auto; width: auto; max-width: 240px; }
+.doc-body { padding: 0 var(--doc-pad); max-width: calc(760px + 2 * var(--doc-pad)); }
+.pg-icon { position: relative; width: 80px; height: 80px; margin-top: -42px; border-radius: 50%; background: #fff;
+  border: 3px solid #fff; overflow: hidden; box-shadow: 0 1px 0 var(--line-soft); }
+.pg-icon svg { display: block; width: 100%; height: 100%; }
+.room-page .page-head { display: none; }
+.room-page .headline { min-height: 0; padding: 10px 0 2px; }
+.room-page .reaction { font-size: 2.2rem; line-height: 1.25; }
+.room-page .reaction-when { font: 1rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: var(--ink-soft); margin-bottom: 4px; }
+.room-page .reaction-what { background: none; padding: 0; }
+.props { display: grid; grid-template-columns: 120px 1fr; row-gap: 5px; margin: 14px 0 0; padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-soft); font-size: 0.92rem; }
+.props dt { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); }
+.props dt svg { width: 15px; height: 15px; fill: none; stroke: var(--ink-soft); stroke-width: 1.8; }
+.props dd { margin: 0; }
+.manuscript, .manuscript.plain { display: block; margin: 0; max-height: none; overflow: visible; border: 0; }
+.manuscript.plain { margin-top: 18px; }
+.my-words { margin: 18px 0 4px; padding: 2px 0 2px 16px; border-left: 3px solid var(--cocoa); font: 700 1.45rem/1.45 var(--hand); }
+.room-page .what, .room-page #felt-because { display: none; }
+
+/* 블록: 번호와 점선 대신 제목과 콜아웃 */
+.reply { margin-top: 4px; }
+.flow { margin: 0; }
+.flow > li { padding: 0; }
+.flow > li::before, .flow > li:not(:last-child)::after { display: none; }
+#flow-now-step { display: none; }
+.flow h3 { margin: 22px 0 6px; font: 700 1.1rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+.flow > li:last-child { margin-top: 22px; padding: 14px 18px 16px; background: var(--wash); border-radius: 6px; }
+.flow > li:last-child h3 { margin: 0 0 4px; font: 0.85rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: var(--ink-soft); }
+#flow-plan { padding: 0; background: none; border: 0; font-size: 1.05rem; line-height: 1.6; }
+.followup { border: 1px dashed #d6cfc8; border-radius: 6px; background: #fff; }
+.thinking { margin-top: 12px; padding: 4px 0; border: 0; border-radius: 0; }
+.thinking summary { list-style: none; color: var(--cocoa); font-size: 0.98rem; }
+.thinking summary::-webkit-details-marker { display: none; }
+.thinking summary::before { content: "▸"; display: inline-block; width: 18px; color: var(--ink-soft); }
+.thinking[open] summary::before { content: "▾"; }
+.think-steps { margin-left: 18px; }
+.think-steps li.then { color: var(--pine); }
+#strip-box, #evidence { padding: 0 var(--doc-pad); }
+#strip-box h2, #evidence h2 { margin-top: 34px; font: 700 1.05rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+
+/* 일기 쓰기: 빈 문서 */
+#view-write { padding: 48px var(--doc-pad) 64px; }
+.write-page { margin: 0; padding: 0; background: none; border: 0; border-radius: 0; }
+.write-page .page-head { padding: 0 0 12px; border-bottom: 1px solid var(--line-soft); }
+.write-page .date-field { font: 0.92rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: var(--ink-soft); }
+.write-page .picture.blank { flex-direction: row; gap: 14px; justify-content: flex-start; padding: 14px 0 4px; border: 0; border-radius: 0; background: none !important; }
+.write-page #blank-pet svg { width: 72px; }
+.write-page .blank p { text-align: left; }
+.write-page .diary-field { color: var(--ink-soft); font: 0.92rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+#view-write #notice { margin: 0 0 14px; border-width: 1px; border-radius: 6px; }
+
+/* 기록: 데이터베이스 */
+#view-me { padding: 40px var(--doc-pad) 64px; }
+.db-head { display: flex; align-items: center; gap: 12px; }
+.db-icon { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; background: #e3f1fb; flex: none; }
+.db-icon svg { display: block; width: 100%; height: 100%; }
+.db-title { margin: 0; font-size: 2rem; }
+.db-desc { margin: 6px 0 16px; }
+.views { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line-soft); margin-bottom: 16px; }
+.view-tab { padding: 8px 10px; font-size: 0.92rem; color: var(--ink-soft); }
+.view-tab[aria-selected="true"] { color: var(--cocoa); font-weight: 700; box-shadow: inset 0 -2px 0 var(--cocoa); }
+#records { overflow-x: auto; }
+.db-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.db-table th { text-align: left; font-weight: 500; color: var(--ink-soft); padding: 8px 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); white-space: nowrap; }
+.db-table td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); vertical-align: top; }
+.db-table th:last-child, .db-table td:last-child { border-right: 0; }
+.db-table td.date { white-space: nowrap; color: var(--ink-soft); }
+.db-table td.ttl { font-weight: 600; min-width: 260px; }
+.db-table .face { display: inline-block; width: 22px; height: 22px; margin-right: 6px; vertical-align: -6px; border-radius: 50%; overflow: hidden; }
+.db-table .face svg { display: block; width: 100%; height: 100%; }
+.db-count { margin: 8px 10px; font-size: 0.82rem; color: var(--ink-soft); }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 14px; }
+.lane-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.9rem; color: var(--ink-soft); }
+.card { margin-bottom: 10px; padding: 12px 14px; background: #fff; border: 1px solid var(--line-soft); border-radius: 6px; box-shadow: 0 1px 2px rgba(75, 58, 50, 0.06); }
+.card.waiting { border-color: #f2b6ac; }
+.card h4 { margin: 0 0 8px; font-size: 0.98rem; }
+.card .kv { display: grid; grid-template-columns: 44px 1fr; gap: 4px 8px; font-size: 0.84rem; }
+.card .kv > span:nth-child(odd) { color: var(--ink-soft); }
+.dots { display: inline-flex; gap: 4px; vertical-align: -1px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--pine); }
+.dots i.good { background: var(--pine); }
+.dots i.bad { background: #b6aaa2; border-color: #b6aaa2; }
+.lane-note { font-size: 0.84rem; color: var(--ink-soft); margin: 4px 2px; }
+.good-reasons { margin-top: 24px; }
+.good-reasons h3 { font-size: 1rem; margin: 0 0 6px; }
+.good-reasons ul { margin: 0; padding-left: 18px; font-size: 0.92rem; }
+.journal-list { max-height: none; overflow: visible; }
+.journal-item { border-width: 1px; border-left-width: 4px; border-radius: 6px; }
+
+/* 왼쪽 탭: 넓은 화면에서는 세로로 세운다 */
+.rail-status { display: none; }
+@media (min-width: 900px) {
+  .shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 100vh; }
+  .sky { position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    background: linear-gradient(var(--sky) 0, #e3f1fb 26%, var(--snow) 62%); }
+  .sky header { max-width: none; height: 100%; margin: 0; padding: 0 16px 24px 28px; display: flex; flex-direction: column; }
+  .top { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .signboard h1 { font-size: 1.3rem; }
+  .today { font-size: 0.85rem; }
+  .menu { flex: 1; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: 26px; }
+  nav { flex-direction: column; gap: 6px; }
+  .tab { flex-direction: row; gap: 12px; padding: 7px 10px; min-width: 0; border-radius: 16px; }
+  .tab .app { width: 40px; height: 40px; border-radius: 14px; box-shadow: 0 3px 0 #7fa9c6; }
+  .tab .app svg { width: 24px; height: 24px; }
+  .tab .app-name { padding: 0; font-size: 1.05rem; background: none; color: var(--soft); }
+  .tab[aria-selected="true"] { transform: none; background: #fff; box-shadow: 0 3px 0 var(--edge-deep); }
+  .tab[aria-selected="true"] .app-name { background: none; color: var(--cocoa); }
+  .tab .unread { position: static; margin-left: auto; }
+  .rail-status { display: block; margin-top: 30px; padding-top: 16px; border-top: 2px dashed var(--edge-deep); }
+  .rail-status h3 { margin: 0 0 12px; font: 1rem var(--title); color: var(--pine); }
+  .rail-status .stat { margin-bottom: 14px; }
+  .rail-status .stat-name { display: block; font-size: 0.76rem; color: #9a8a80; }
+  .rail-status .stat-value { font: 0.98rem/1.35 var(--title); }
+  #change-pet { margin-top: auto; flex-direction: row; gap: 10px; min-width: 0; align-self: flex-start; }
+  #change-pet .app { width: 48px; height: 48px; }
+  .snowline { display: none; }
+  main { max-width: none; margin: 0; padding: 0; min-height: 100vh; border-left: 1px solid var(--line-soft); }
+}
+@media (max-width: 899px) {
+  :root { --doc-pad: 18px; }
+  .board { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 719px) {
+  .cover { height: auto; }
+  .cover .drawing > svg { width: 100%; height: auto; }
+  .cover .bubble { position: relative; top: 0; left: 0; max-width: none; }
+}
+/* 커버 양옆에도 눈 쌓인 땅이 이어지게 */
+.cover::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 14%; background: #fff; }
+.cover .drawing { position: relative; z-index: 1; }
+.cover .bubble { z-index: 2; }
+@media (max-width: 719px) { .cover::after { display: none; } }
+/* 보기 탭 이름과 같은 제목은 한 번만 */
+.db-view > h2:first-child { display: none; }
+.db-view > h2:first-child + .sub { margin-top: 0; }
+.pg-icon { z-index: 3; }
+
+/* ───────── 펫의 편지: 본문 오른쪽 빈 공간에 놓인 종이 편지 ───────── */
+.room-page .letterbox { margin: 32px var(--doc-pad) 0; padding: 0; max-width: 420px; background: none; border: 0; border-radius: 0; }
+.room-page .letter {
+  position: relative;
+  margin: 0;
+  padding: 18px 20px 16px;
+  background-color: #fffdf6;
+  background-image: repeating-linear-gradient(transparent 0 31px, #e4ecf4 31px 32px);
+  background-position: 0 10px;
+  border: 1px solid #ecdfc8;
+  border-left: 1px solid #ecdfc8;
+  border-radius: 4px;
+  box-shadow: 0 8px 18px rgba(75, 58, 50, 0.10), 0 1px 0 #ecdfc8;
+}
+.room-page .letter.letter-new { border-left-color: #ecdfc8; }
+.letter-title { margin: 0; padding-right: 56px; font: 1.15rem var(--title); }
+.room-page .letter-when { margin: 0 0 6px; padding-right: 56px; font: 0.82rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: var(--ink-soft); }
+.room-page .letter-plan { margin: 0; font: 700 1.32rem/32px var(--hand); }
+.room-page .letter-noticed { margin: 10px 0 0; font: 700 1.08rem/1.4 var(--hand); color: var(--soft); }
+.letter-sign { margin: 8px 0 0; text-align: right; font: 700 1.25rem var(--hand); }
+.room-page .letter-actions { margin-top: 10px; }
+.room-page .letter-actions .btn { padding: 4px 12px; font-size: 0.85rem; }
+.room-page .letter-done { margin: 8px 0 0; font: 700 1.12rem/1.4 var(--hand); color: var(--pine); }
+/* 펫 얼굴 우표 */
+.stamp { position: absolute; top: 12px; right: 12px; width: 46px; height: 54px; padding: 4px; background: #fff;
+  border: 2px dashed #d9c6ab; transform: rotate(4deg); }
+.stamp svg { display: block; width: 100%; height: 100%; }
+/* 새 편지의 빨간 봉인 */
+.seal { position: absolute; top: -9px; left: 18px; width: 20px; height: 20px; border-radius: 50%; background: var(--red);
+  box-shadow: inset 0 0 0 3px #f28b7c, 0 1px 2px rgba(0, 0, 0, 0.2); }
+/* 아직 편지가 없을 때: 봉투 */
+.letter-empty { text-align: center; background-image: none !important; }
+.envelope { width: 96px; margin: 4px auto 6px; display: block; fill: #fff; stroke: #cbb79b; stroke-width: 2.5; stroke-linejoin: round; }
+.letter-empty .letter-plan { font-size: 1.15rem; line-height: 1.5; color: var(--soft); }
+.room-page #old-letters { margin: 12px 4px 0; }
+.room-page .letter-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 10px 4px 0; }
+.room-page .mini, .mini-label { padding: 0; border: 0; background: none; font: 0.8rem -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: var(--ink-soft); }
+.room-page .mini { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 넓은 화면: 본문 옆 빈 공간에 세워 두고, 스크롤해도 따라온다 */
+@media (min-width: 1280px) {
+  .room-page { display: grid; grid-template-columns: minmax(0, calc(760px + 2 * var(--doc-pad))) minmax(280px, 340px); align-items: start; }
+  .room-page .cover { grid-column: 1 / -1; }
+  .room-page .doc-body { grid-column: 1; }
+  .room-page .letterbox { grid-column: 2; grid-row: 2; position: sticky; top: 28px; margin: 40px 0 0; padding-right: 32px; }
+  .room-page .letter { transform: rotate(-1.5deg); }
+}
