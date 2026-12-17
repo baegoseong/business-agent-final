@@ -23,6 +23,7 @@ from pet.constants import (
     TIME_SLOTS,
 )
 from pet.env import load_env
+from pet.notion import make_notion
 from pet.service import PetService
 from pet.store import Store, StoreError
 
@@ -77,6 +78,7 @@ def build_service(env_path: str, data_path: str, make_ai=make_ai) -> tuple[PetSe
     ai = make_ai(env)
     service = PetService(Store(data_path), ai)
     service.checkin_times = checkin_times(env)
+    service.notion = make_notion(env)
     return service, ai is not None
 
 
@@ -241,6 +243,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
                 self._run(service.agent_journal)
             elif path == "/api/letters":
                 self._run(service.letterbox)
+            elif path == "/api/notion":
+                self._run(lambda: service.notion_view(datetime.now().date().isoformat()))
             else:
                 found = static_file(web_dir, path)
                 if found is None:

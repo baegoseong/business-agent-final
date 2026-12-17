@@ -63,8 +63,11 @@ def _trial_question(action: str, emotion: str) -> dict:
     return {"kind": "trial", "action": action, "emotion": emotion, "options": list(TRIAL_ANSWERS)}
 
 
-def plan_checkin(records: list[dict], answers: list[dict], slot: str, today: str) -> dict:
+def plan_checkin(records: list[dict], answers: list[dict], slot: str, today: str,
+                 schedule: list[dict] | None = None) -> dict:
     """체크인 한 번에 펫이 정한 것. 편지와 일지에 쓸 내용을 돌려준다.
+
+    schedule: 노션에서 읽어 온 다가오는 일정(앞둔 일 기록 모양). 일기의 앞둔 일과 함께 본다.
 
     {"slot", "kind", "title", "saw", "noticed", "decided", "plan", "question"}
     """
@@ -89,13 +92,17 @@ def plan_checkin(records: list[dict], answers: list[dict], slot: str, today: str
                                  f"{pick_plan(pick, emotion)}"),
                         "question": _trial_question(pick["action"], emotion)}
 
-        planned = _upcoming(records, today)
+        planned = _upcoming(records + list(schedule or []), today)
         if planned:
             left = (Date.fromisoformat(planned["date"]) - Date.fromisoformat(today)).days
             event = EVENT.get(planned["situation"], "할 일")
+            # 노션 일정은 내가 붙인 이름(예: 기말고사)으로 부른다.
+            named = planned.get("name") or event
             month, day = (int(x) for x in planned["date"].split("-")[1:])
-            head = (f"오늘 {josa(event, '이', '가')} 있는 날이야." if left == 0
-                    else f"{month}월 {day}일 {event}까지 {left}일 남았어.")
+            head = (f"오늘 {josa(named, '이', '가')} 있는 날이야." if left == 0
+                    else f"내일 {josa(named, '이', '가')} 있지." if left == 1
+                    else f"{month}월 {day}일 {named}까지 {left}일 남았어.")
+            looked = "노션 일정" if planned.get("source") == "notion" else "다가오는 일정"
             feel, bad, total = _past_feel(records, planned["situation"])
             if feel:
                 pick = choose(records, answers, feel, situation=planned["situation"])
@@ -103,13 +110,13 @@ def plan_checkin(records: list[dict], answers: list[dict], slot: str, today: str
                     plan = (f"{head} 지난번엔 {event} 전에 {total}번 중 {bad}번 {FELT[feel]}지. "
                             f"그래서 오늘은 미리 {josa(talk(pick['action']), '을', '를')} 넣어 볼래.")
                     return {**letter, "kind": "ahead",
-                            "saw": f"{name}에 다가오는 일정을 살펴봤어",
+                            "saw": f"{name}에 {looked}을 살펴봤어",
                             "noticed": f"{head} {event} 앞두고 {FELT[feel]}던 날이 {bad}번 있었어.",
                             "decided": f"그래서 미리 {josa(talk(pick['action']), '을', '를')} 넣기로 했어.",
                             "plan": plan,
                             "question": None if waiting else _trial_question(pick["action"], feel)}
             return {**letter, "kind": "ahead",
-                    "saw": f"{name}에 다가오는 일정을 살펴봤어",
+                    "saw": f"{name}에 {looked}을 살펴봤어",
                     "noticed": head,
                     "decided": "그래서 그날 기분도 적어 두기로 했어.",
                     "plan": f"{head} 그날 기분도 적어 두면, 다음엔 미리 알아챌 수 있을 거야."}

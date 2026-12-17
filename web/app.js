@@ -1146,7 +1146,9 @@ function renderNotebook(book) {
 // 왼쪽 탭의 "펫이 지금 하는 일"
 async function refreshRail() {
   try {
-    const [book, box] = await Promise.all([api("/api/notebook"), api("/api/letters")]);
+    const [book, box, notion] = await Promise.all([
+      api("/api/notebook"), api("/api/letters"), api("/api/notion").catch(() => ({ enabled: false })),
+    ]);
     const rail = $("#rail-status");
     rail.replaceChildren(el("h3", "펫이 지금 하는 일"));
     const stat = (name, value) => {
@@ -1161,6 +1163,16 @@ async function refreshRail() {
     const times = box.times || { morning: "09:00", evening: "21:00" };
     const next = now < times.morning ? `오늘 아침 ${times.morning}` : now < times.evening ? `오늘 저녁 ${times.evening}` : `내일 아침 ${times.morning}`;
     stat("다음 편지", el("span", next, "stat-value"));
+    // 노션: 펫이 읽는 일정과 쓰는 일지
+    if (notion.enabled) {
+      const broken = notion.schedule === "실패" || notion.journal === "실패";
+      const soon = (notion.upcoming || [])[0];
+      const value = el("span", broken ? "연결이 안 돼요" : soon
+        ? `${soon.name}, ${dayName(soon.date).replace(/요일$/, "")}` : "다가오는 일정 없음", "stat-value");
+      stat(broken ? "노션" : "노션에서 읽은 일정", value);
+      if (broken && notion.error) rail.append(el("p", notion.error, "stat-error"));
+      else if (notion.written) rail.append(el("p", `노션 일지에 ${notion.written}줄 썼어요`, "stat-note"));
+    }
   } catch (error) { /* 왼쪽 탭은 없어도 된다. */ }
 }
 

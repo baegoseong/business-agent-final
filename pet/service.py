@@ -21,7 +21,7 @@ from .experiment import (
     resolve_with_records,
 )
 from .extraction import extract_fields, main_index
-from .checkin import SLOTS, due_slot, plan_checkin
+from .checkin import AHEAD_DAYS, SLOTS, due_slot, plan_checkin
 from .journal import journal_view, saw_of, waiting_of
 from .judgement import judge, pick_plan, prediction_target
 from .patterns import find_patterns
@@ -37,7 +37,22 @@ class PetService:
     def __init__(self, store: Store, ai=None):
         self.store = store
         self.ai = ai
+        self.notion = None  # 노션 연결(pet/notion.py). 없으면 꺼져 있다.
         self._lock = threading.RLock()
+
+    def _decide(self, decision: dict) -> dict:
+        """펫의 판단을 저장하고, 노션이 연결되어 있으면 일지 DB에도 한 줄 쓴다."""
+        saved = self.store.add_decision(decision)
+        if self.notion is not None:
+            self.notion.write_journal(decision)
+        return saved
+
+    def notion_view(self, today: str) -> dict:
+        """왼쪽 탭에 보일 노션 상태와 다가오는 일정."""
+        if self.notion is None:
+            return {"enabled": False}
+        upcoming = self.notion.upcoming(today, AHEAD_DAYS)
+        return {**self.notion.view(), "upcoming": [{"date": r["date"], "name": r["name"]} for r in upcoming]}
 
     def extract(self, diary: str, now: datetime) -> dict:
         return extract_fields(diary, self.ai, now)
@@ -248,8 +263,9 @@ class PetService:
         """펫이 스스로 기록을 살펴보고 편지 한 통을 남긴다. 일지에도 적는다."""
         with self._lock:
             today = now.date().isoformat()
-            plan = plan_checkin(self.store.records, self.store.answers, slot, today)
-            self.store.add_decision({
+            schedule = self.notion.upcoming(today, AHEAD_DAYS) if self.notion is not None else []
+            plan = plan_checkin(self.store.records, self.store.answers, slot, today, schedule)
+            self._decide({
                 "trigger": slot, "record_id": None, "choice": plan["kind"], "candidates": [plan["kind"]],
                 "decided_by": "agent", "reason": f"{plan['noticed']} {plan['decided']}",
                 "evidence_ids": [], "at": _stamp(now),
@@ -287,7 +303,7 @@ class PetService:
         """선택 이유를 저장하고 근거 일기를 붙인다."""
         decision, reaction = outcome["decision"], outcome["reaction"]
         by_id = {r["id"]: r for r in self.store.records}
-        self.store.add_decision({
+        self._decide({
             "trigger": trigger,
             "record_id": record_id,
             "choice": decision["choice"],
