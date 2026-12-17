@@ -16,12 +16,12 @@ const CIRCLE = `<svg viewBox="0 0 50 28" preserveAspectRatio="none" aria-hidden=
   <path d="M28 3C11 1 2 8 3 15c1 8 13 11 24 10 12-1 21-5 20-13C46 5 35 2 20 5"/></svg>`;
 const narrow = window.matchMedia("(max-width: 600px)");
 const FEELING_LINES = {
-  "기쁨": "기뻤구나!",
-  "편안": "편안했구나.",
-  "불안": "불안했구나…",
-  "우울": "우울했구나…",
-  "짜증": "짜증 났구나!",
-  "피곤": "피곤했구나…",
+  "기쁨": "기뻤구나. 나도 들썩들썩해.",
+  "편안": "편안했구나. 나도 늘어져 있어.",
+  "불안": "불안했구나. 나도 안절부절이야.",
+  "우울": "우울했구나. 나도 축 처졌어.",
+  "짜증": "짜증 났구나. 나도 볼이 잔뜩 부었어.",
+  "피곤": "피곤했구나. 나도 눈이 감겨.",
 };
 // 그림일기 제목 자리의 큰 문장에 쓰는 말: "어떤 때, 펫은 이렇게"
 const MOOD_WHEN = {
@@ -698,15 +698,15 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     box.replaceChildren();
     if (answer === "해 볼게") {
       plan(`이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
-      say("한번 해 보자!");
+      say("좋아. 나도 옆에서 같이 할게.");
     } else if (saved.next) {
       // 펫이 그 행동을 빼고 다음 후보를 스스로 골랐다.
       plan(`${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
-      say("그럼 이건 어때?");
+      say("그럼 나 이거 먼저 해 볼게.");
       askTrial(emotion, saved.next.action);
     } else {
       plan(`${josa(talk(action), "은", "는")} 이번엔 안 하기로 했어.`);
-      say("다른 게 더 끌려.");
+      say("그렇구나. 나도 그냥 옆에 있을게.");
     }
   };
   const askTrial = (emotion, action) => {
@@ -731,11 +731,11 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       if (action === null) {
         box.replaceChildren();
         plan("뭘 하면 나아지는지 아직 잘 모르겠어. 일기를 쓰다 보면 알게 되겠지.");
-        say("천천히 알아보자.");
+        say("나도 아직 몰라. 같이 적어 가는 중.");
         return;
       }
       plan(`${FEEL_WHEN[emotion]} ${josa(talk(action), "이", "가")} 도움이 될 것 같아.`);
-      say(`${talk(action)}, 지금 해 볼까?`);
+      say(`나 ${talk(action)} 먼저 해 볼게.`);
       askTrial(emotion, action);
     };
     choices([...options.map((action) => [action, action]), ["잘 모르겠어", null]], picked);
@@ -752,8 +752,8 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     // [맞아] 또는 같은 뜻의 글 다음: 힘들었던 적이 더 많으면 해 볼 행동으로 잇는다.
     const afterSame = () => {
       if (next && next.action) {
-        plan(`그럼 ${next.before} 전에 ${josa(talk(next.action), "을", "를")} 해 볼까?`);
-        say(`${talk(next.action)}부터 해 볼까?`);
+        plan(`그럼 ${next.before} 전에 나는 ${josa(talk(next.action), "을", "를")} 해 볼래.`);
+        say(`나는 ${talk(next.action)}부터 해 볼래.`);
         askTrial(next.emotion, next.action);
       } else if (next && next.ask) {
         plan(`${next.before} 전에 뭘 하면 좋을지 찾아보고 싶어.`);
@@ -762,7 +762,7 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       } else {
         box.replaceChildren();
         plan("이번에도 그렇게 될 것 같아.");
-        say("이번에도 그렇겠지.");
+        say("이번에도 그렇겠지. 나도 마음 단단히 먹었어.");
       }
     };
     const base = { situation: question.situation, action: question.action,
@@ -772,7 +772,7 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       choices([["이번에도 그럴 것 같아", "맞아"], ["이번엔 다르게 해 볼래", "아니야"]], async (answer) => {
         await api("/api/answers/prediction", { ...base, answer });
         if (answer === "맞아") afterSame();
-        else { box.replaceChildren(); say("이번엔 다르게 해 보자."); }
+        else { box.replaceChildren(); say("이번엔 다르게 가는 거네. 나도 따라갈게."); }
       });
       return;
     }
@@ -791,11 +791,11 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       } else if (result.trial) {
         box.replaceChildren();
         plan(`이번엔 ${josa(talk(result.action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
-        say("이번엔 다르게 해 보자!");
+        say("이번엔 다르게 가는 거네. 나도 따라갈게.");
       } else {
         box.replaceChildren();
         plan(`이번엔 ${josa(talk(result.action), "을", "를")} 해 볼 생각이야.`);
-        say("이번엔 다르게 해 보자!");
+        say("이번엔 다르게 가는 거네. 나도 따라갈게.");
       }
       return true;
     });
@@ -819,7 +819,7 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       } else {
         box.replaceChildren();
         plan(`오늘은 ${josa(talk(action), "을", "를")} 해 보기로 했어.`);
-        say("한번 해 보자!");
+        say("좋아. 나도 옆에서 같이 할게.");
       }
       return true;
     });
@@ -831,7 +831,7 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       box.replaceChildren();
       if (result.outcome === "none") {
         plan("이번엔 못 해 봤어. 다음엔 해 볼 수 있겠지.");
-        say("다음엔 꼭 해 보자.");
+        say("못 했구나. 나도 오늘은 그냥 쉬었어.");
         return;
       }
       const name = talk(result.action);
@@ -845,7 +845,7 @@ function renderQuestion(question, box = $("#question"), followup = false) {
       } else {
         plan(`${felt} ${COUNT[result.left] ? `${COUNT[result.left]} ` : result.left}번만 더 해 보면 알 것 같아.`);
       }
-      say(result.outcome === "good" ? "해 보길 잘했다!" : "다른 걸 해 볼까?");
+      say(result.outcome === "good" ? "나아졌구나. 나도 어깨가 가벼워." : "그대로였구나. 나도 아직 축 처져 있어.");
     };
     choices([["나아졌어", "나아졌어"], ["그대로였어", "그대로였어"], ["못 했어", "못 했어"]], async (answer) => {
       showResult(await api("/api/answers/result", { trial_id: question.trial_id, answer }));

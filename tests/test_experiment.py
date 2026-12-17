@@ -312,7 +312,7 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(decision["choice"], "기억하기")
         self.assertEqual(decision["heart"], "자책")
         self.assertEqual(decision["insight"], "시험이나 발표 때도 사람을 만난 날은 기분이 좋았지.")
-        self.assertEqual(decision["plan"], "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어. "
+        self.assertEqual(decision["plan"], "나도 오늘 해낸 것부터 세어 보는 중이야. "
                                            "이번엔 사람 만나기를 해 보기로 했어. 기분 좋았던 날에 했던 거니까.")
         self.assertEqual(decision["mirror"], {"when": "마지막 시험이 끝났는데", "me": "실수 하나에 나를 탓하고 있어"})
         self.assertEqual(saved["reaction"]["speech"], "그래도 끝까지 해냈잖아…")
@@ -448,7 +448,7 @@ class WelcomeTest(unittest.TestCase):
     def test_same_day(self):
         decision = self.open_after(0)["decision"]
         self.assertEqual(decision["welcome"]["days"], 0)
-        self.assertEqual(decision["plan"], "더 들려줄 게 있으면 언제든 말해 줘.")
+        self.assertEqual(decision["plan"], "나 여기 앉아서 기다릴게.")
 
     def test_bad_feeling_without_reason(self):
         decision = self.open_after(2, emotion="불안", reason=None)["decision"]

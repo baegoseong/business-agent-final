@@ -7,35 +7,37 @@ from .judgement import foresee, josa, open_prediction_target, prediction_target,
 from .patterns import find_patterns, latest_good_and_bad, pattern_of
 from .records import pose_of
 
+# 펫의 말은 본 것과 펫의 몸 상태만 담는다. 조언하지 않고, 느낌표를 쓰지 않는다.
 FOLLOW_SPEECH = {
-    "폰 보기": "나도 폰 좀 볼래!",
-    "눕기·자기": "나도 누워서 쉴래…",
-    "먹기": "나도 냠냠 먹을래!",
-    "공부": "나도 공부해 볼래!",
-    "산책·운동": "나도 몸 좀 움직일래!",
-    "사람 만나기": "나도 친구 만나고 올래!",
-    "쇼핑": "나도 구경하러 갈래!",
-    "청소·정리": "나도 치우고 정리할래!",
-    "기타": "나도 따라 해 볼래!",
+    "폰 보기": "나도 이불 속에서 폰 보는 중.",
+    "눕기·자기": "나도 바닥에 납작 누웠어.",
+    "먹기": "나도 뭐 좀 집어 먹는 중.",
+    "공부": "나도 책상 앞에 앉았어.",
+    "산책·운동": "나도 밖에 한 바퀴 돌고 왔어.",
+    "사람 만나기": "나도 친구한테 다녀왔어.",
+    "쇼핑": "나도 구경하다 왔어.",
+    "청소·정리": "나도 방 치우는 중.",
+    "기타": "나도 옆에서 똑같이 하는 중.",
 }
 
 DEMO_SPEECH = {
-    "폰 보기": "내가 먼저 폰 볼게. 어때?",
-    "눕기·자기": "내가 먼저 누워 볼게. 어때?",
-    "먹기": "내가 먼저 먹어 볼게. 어때?",
-    "공부": "내가 먼저 공부해 볼게. 어때?",
-    "산책·운동": "내가 먼저 움직여 볼게. 어때?",
-    "사람 만나기": "내가 먼저 친구 만나 볼게!",
-    "쇼핑": "내가 먼저 구경해 볼게. 어때?",
-    "청소·정리": "내가 먼저 치워 볼게. 어때?",
-    "기타": "내가 먼저 해 볼게. 어때?",
+    "폰 보기": "나 잠깐 폰 볼래. 머리가 뜨거워.",
+    "눕기·자기": "나 잠깐 누울래. 이불이 부르네.",
+    "먹기": "나 뭐 좀 먹을래. 배에서 소리 나.",
+    "공부": "나 딱 한 장만 펴 볼래.",
+    "산책·운동": "나 좀 걸을래. 다리가 근질해.",
+    "사람 만나기": "나 친구한테 다녀올래. 말이 고파.",
+    "쇼핑": "나 구경 좀 다녀올래. 눈이 심심해.",
+    "청소·정리": "나 책상부터 치울래. 너무 어질러졌어.",
+    "기타": "나 그거 먼저 해 볼래.",
 }
 
 CLARIFY_TEXT = {"emotion": "그때 기분은 어땠어?", "reason": "왜 그런 기분이었어?"}
-FELT = {"good": "해 보니 나아졌구나!", "bad": "해 봐도 그대로였구나…"}
-COMPARE_SPEECH = "좋았던 날도, 힘든 날도 있었어."
-STILL_SPEECH = "여기 같이 있을게."
-OPEN_SPEECH = "어서 와. 여기 있을게."
+FELT = {"good": "나아졌구나. 나도 어깨가 가벼워.", "bad": "그대로였구나. 나도 아직 축 처져 있어."}
+COMPARE_SPEECH = "좋은 날도 힘든 날도 있었어. 나란히 놓고 보는 중."
+STILL_SPEECH = "나도 옆에 가만히 앉아 있을게."
+OPEN_SPEECH = "어서 와. 나 여기 앉아 있었어."
+TRIAL_TEXT = "너도 같이 할래?"
 
 
 def _reaction(choice, pose, expression, speech, question=None, evidence_ids=()):
@@ -152,7 +154,7 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
         record = _need(new_record, choice)
         row = _need(data.get("row") or suggestion(records, answers, new_emotion), choice)
         speech = DEMO_SPEECH.get(row["action"], DEMO_SPEECH["기타"])
-        question = None if data.get("light") else _question("trial", "이대로 해 볼까?", record_id=record["id"],
+        question = None if data.get("light") else _question("trial", TRIAL_TEXT, record_id=record["id"],
                              action=row["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
         # 펫은 나를 비추는 거울이라 표정과 자세는 오늘의 나를 따른다.
         return _reaction(choice, pose_of(record.get("action")), new_emotion, speech, question=question,
@@ -166,14 +168,14 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
             if pick and data.get("light"):
                 question = None
             elif pick:
-                question = _question("trial", "이대로 해 볼까?", record_id=record["id"],
+                question = _question("trial", TRIAL_TEXT, record_id=record["id"],
                                      action=pick["action"], emotion=new_emotion, options=TRIAL_ANSWERS)
             else:
                 question = _question("plan", "뭘 하면 좋을지 적어 볼래?", record_id=record["id"],
                                      emotion=new_emotion)
-            return _reaction(choice, pose_of(record.get("action")), new_emotion, "그래도 좋았던 날도 있었지.",
+            return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았던 날 일기를 꺼내 보는 중.",
                              question=question, evidence_ids=[memory["id"]])
-        return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았구나! 기억해 둘게.")
+        return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았구나. 노트에 접어 둘게.")
 
     if choice == "가만히 있기":
         welcome = data.get("welcome")

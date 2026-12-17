@@ -109,17 +109,7 @@ SITUATION_WHEN = {
 FELT = {"기쁨": "기뻤", "편안": "편안했", "불안": "불안했", "우울": "우울했", "짜증": "짜증 났", "피곤": "피곤했"}
 
 
-# 해 보자고 할 때의 말과, 전에 해 본 것을 말할 때의 말
-TRY = {
-    "폰 보기": "잠깐 폰 보면서 머리를 식혀 보는 건 어때?",
-    "눕기·자기": "잠깐 누워서 쉬어 보는 건 어때?",
-    "먹기": "맛있는 거 먹으면서 한숨 돌려 보는 건 어때?",
-    "공부": "할 일을 조금씩 해 보는 건 어때?",
-    "산책·운동": "산책하면서 생각을 정리해 보는 건 어때?",
-    "사람 만나기": "누구랑 이야기 나눠 보는 건 어때?",
-    "쇼핑": "가볍게 구경 다녀오는 건 어때?",
-    "청소·정리": "주변을 정리하면서 마음도 정리해 보는 건 어때?",
-}
+# 전에 해 본 것을 말할 때의 말
 DID = {
     "폰 보기": "폰 봤더니", "눕기·자기": "누워 있었더니", "먹기": "뭘 먹었더니", "공부": "공부했더니",
     "산책·운동": "산책했더니", "사람 만나기": "사람을 만났더니", "쇼핑": "구경 다녀왔더니",
@@ -341,11 +331,11 @@ def _welcome(records: list[dict], today: str) -> tuple[str, dict]:
 # 고른 단계마다 펫이 하기로 한 것(접힌 칸의 마지막 줄)
 # 마음마다 좋았던 기억을 떠올린 뒤 하고 싶은 것. 펫은 정해 주지 않고 내가 적게 한다.
 COMFORT_PLAN = {
-    "자책": "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어.",
-    "지침": "오늘은 좀 쉬어도 괜찮아.",
-    "서운함": "서운한 마음, 그냥 넘기지 않을래.",
-    "착잡함": "마음이 무거울 땐 좋았던 날을 떠올려 볼래.",
-    "답답함": "답답한 마음을 조금 풀어 주고 싶어.",
+    "자책": "나도 오늘 해낸 것부터 세어 보는 중이야.",
+    "지침": "나도 오늘은 바닥에 납작 엎드려 있을래.",
+    "서운함": "나도 서운한 마음, 그냥 안 넘길래.",
+    "착잡함": "나도 좋았던 날 일기를 꺼내 보는 중이야.",
+    "답답함": "나도 창문 열고 숨 좀 돌리는 중이야.",
 }
 HEART_ME = {"자책": "자꾸 나를 탓하게 돼", "지침": "많이 지쳐 버렸어", "서운함": "마음이 서운해",
             "착잡함": "마음이 무거워", "답답함": "답답해서 숨이 막혀"}
@@ -485,7 +475,7 @@ def _plan(step: str, data: dict) -> str:
     if step == "predict":
         ahead = data["foresee"]
         if ahead["mood"] == "bad":
-            return f"이번에도 {WOULD[ahead['feel']]}? 다르게 해 볼 게 있으면 그것도 좋아."
+            return f"이번에도 {WOULD[ahead['feel']]}? 나도 벌써 어깨가 굳었어."
         return "이번에도 그럴지, 다르게 해 볼지 궁금해."
     if step == "suggest":
         return pick_plan(data["pick"], data["emotion"], light=data["light"])
@@ -499,7 +489,7 @@ def _plan(step: str, data: dict) -> str:
         days = data["welcome"]["days"]
         if days is None:
             return "오늘 있었던 일을 들려줄래?"
-        return "더 들려줄 게 있으면 언제든 말해 줘." if days == 0 else "그동안 어땠는지 들려줄래?"
+        return "나 여기 앉아서 기다릴게." if days == 0 else "그동안 어땠는지 들려줄래?"
     return {
         "predict": "이번에도 그럴지 궁금해.",  # foresee가 있으면 _plan 위에서 정한다.
         "ask_emotion": "그때 기분이 어땠는지 알고 싶어.",
@@ -586,7 +576,7 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
         if not resolved:
             return f"{action} 해 보기로 했는데", "어땠는지 아직 말을 못 했네", "해 보니 어땠더라?"
         if resolved["outcome"] == "good":
-            return f"{action} 해 보니까", "조금은 나아졌어!", "해 보길 잘했다!"
+            return f"{action} 해 보니까", "조금은 나아졌어", "해 보길 잘했다."
         return f"{action} 해 봤는데", "그대로였어…", "다른 걸 해 볼까?"
     if step == "predict":
         target, ahead = data["target"], data["foresee"]
@@ -612,7 +602,7 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
         when_ = f"{time_slot}이 되면" if record is None else f"{SITUATION_WHEN.get(pattern['situation'], '그럴 때')}면"
         return when_, f"또 {action} 하게 돼", "오늘도 그랬네."
     if step == "remember":
-        return "오늘은", f"{_reason_clause(record['reason'])} 기분이 좋아!", "이래서 좋았구나!"
+        return "오늘은", f"{_reason_clause(record['reason'])} 기분이 좋아", "이래서 좋았구나."
     if step == "recall":
         return "오늘은", HEART_ME[data["heart"]], "그래도 좋았던 날도 있었지."
     if step == "compare":
@@ -626,7 +616,7 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
         if days is None:
             return "처음으로", "일기장을 펼쳤어", "어떤 이야기부터 쓸까?"
         if days == 0:
-            return "오늘 또", "일기장을 펼쳤어", "또 쓰고 싶은 게 생겼어!"
+            return "오늘 또", "일기장을 펼쳤어", "또 쓰고 싶은 게 생겼어."
         return f"{days}일 만에", "다시 일기장을 펼쳤어", "그동안 어땠더라?"
     if emotion in GOOD_EMOTIONS:
         return "오늘은", "그냥 기분이 좋았어", "오늘은 그냥 좋다."
