@@ -21,6 +21,7 @@ from .experiment import (
     resolve_with_records,
 )
 from .extraction import extract_fields, main_index
+from .checkin import SLOTS, due_slot, plan_checkin
 from .journal import journal_view, saw_of, waiting_of
 from .judgement import judge, pick_plan, prediction_target
 from .patterns import find_patterns
@@ -241,6 +242,37 @@ class PetService:
                     "good": row["good"] if row else 0, "bad": row["bad"] if row else 0,
                     "left": max(CONCLUDE_AT - row["good"] - row["bad"], 0) if row else CONCLUDE_AT,
                     "emotion": trial["emotion"], "action": trial["action"]}
+
+    # ── 아침·저녁 체크인 ──────────────────────────────────────────
+    def check_in(self, slot: str, now: datetime) -> dict:
+        """펫이 스스로 기록을 살펴보고 편지 한 통을 남긴다. 일지에도 적는다."""
+        with self._lock:
+            today = now.date().isoformat()
+            plan = plan_checkin(self.store.records, self.store.answers, slot, today)
+            self.store.add_decision({
+                "trigger": slot, "record_id": None, "choice": plan["kind"], "candidates": [plan["kind"]],
+                "decided_by": "agent", "reason": f"{plan['noticed']} {plan['decided']}",
+                "evidence_ids": [], "at": _stamp(now),
+                "saw": plan["saw"], "noticed": plan["noticed"], "then": plan["decided"],
+                "plan": plan["plan"], "waiting": waiting_of(pending_trial(self.store.answers)),
+            })
+            return self.store.add_letter({**plan, "date": today, "at": _stamp(now), "read": False})
+
+    def run_due_checkins(self, now: datetime, times: dict) -> dict | None:
+        """서버 타이머가 부른다. 지금 받아야 할 체크인이 있으면 한 번만 한다."""
+        today = now.date().isoformat()
+        done = {item["slot"] for item in self.store.letters if item.get("date") == today}
+        slot = due_slot(now.strftime("%H:%M"), times, done)
+        return self.check_in(slot, now) if slot else None
+
+    def letterbox(self) -> dict:
+        """최근 편지 10통(최근 것부터)과 안 읽은 수."""
+        letters = list(reversed(self.store.letters))
+        return {"letters": letters[:10], "unread": sum(not item.get("read") for item in letters)}
+
+    def read_letters(self) -> dict:
+        self.store.mark_letters_read()
+        return self.letterbox()
 
     def agent_journal(self) -> dict:
         """기록 화면의 펫의 일지(최근 것부터)."""

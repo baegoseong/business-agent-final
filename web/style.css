@@ -501,3 +501,25 @@ textarea {
   #patterns .past details { display: none; }
   #patterns .tally { margin: 8px 0 0; font-size: 0.95rem; }
 }
+
+/* 펫의 편지 */
+.letterbox { margin: 16px 0; padding: 10px 16px 12px; background: var(--talk);
+  border: 3px solid var(--talk-edge); border-radius: var(--hand-box); }
+.letter-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.letter-head h2 { margin: 0; font-size: 1.15rem; }
+.letter-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.mini { padding: 3px 10px; font: 0.8rem var(--title); color: var(--soft); background: var(--paper);
+  border: 2px solid var(--edge); border-radius: 999px; cursor: pointer; }
+.letter { margin-top: 8px; padding: 10px 14px; background: var(--paper); border: 2px solid var(--edge);
+  border-left: 8px solid var(--edge-deep); border-radius: var(--hand-box); }
+.letter.letter-new { border-left-color: var(--red); }
+.letter-when { margin: 0 0 4px; font: 0.9rem var(--title); color: var(--soft); }
+.letter-plan { margin: 0; font: 700 1.3rem/1.45 var(--hand); }
+.letter-noticed { margin: 6px 0 0; font-size: 0.85rem; color: var(--soft); }
+.letter-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.letter-done { margin: 10px 0 0; font-weight: 600; color: var(--teal); }
+#old-letters { margin-top: 8px; font-size: 0.88rem; color: var(--soft); }
+#old-letters ol { margin: 6px 0 0; padding-left: 18px; }
+.tab { position: relative; }
+.unread { position: absolute; top: -6px; right: 2px; min-width: 22px; padding: 1px 6px;
+  background: var(--red); color: #fff; border: 2px solid #fff; border-radius: 999px; font: 0.8rem var(--title); }

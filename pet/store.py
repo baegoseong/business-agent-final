@@ -9,6 +9,7 @@ import tempfile
 import threading
 
 KINDS = ("records", "answers", "decisions")
+OPTIONAL_KINDS = ("letters",)  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
 
 
 class StoreError(Exception):
@@ -20,7 +21,7 @@ class Store:
         """path가 None이면 메모리에만 둔다. 파일이 없으면 빈 상태로 시작한다."""
         self.path = path
         self._lock = threading.RLock()
-        self._data = {kind: [] for kind in KINDS}
+        self._data = {kind: [] for kind in KINDS + OPTIONAL_KINDS}
         if path is not None and os.path.exists(path):
             self._data = self._load(path)
 
@@ -35,9 +36,10 @@ class Store:
             isinstance(data.get(kind), list) and all(isinstance(item, dict) for item in data[kind])
             for kind in KINDS
         )
+        valid = valid and all(isinstance(data.get(kind, []), list) for kind in OPTIONAL_KINDS)
         if not valid:
             raise StoreError(f"{path}: 저장 파일의 모양이 아니에요.")
-        return data
+        return {**{kind: [] for kind in OPTIONAL_KINDS}, **data}
 
     def _commit(self, data: dict) -> None:
         """임시 파일에 다 쓴 뒤 바꿔 넣는다. 성공해야 메모리에도 반영한다."""
@@ -133,6 +135,20 @@ class Store:
         with self._lock:
             number = len(self._data["answers"]) + 1
             return self._append("answers", {**answer, "id": f"a{number}"})
+
+    @property
+    def letters(self) -> list[dict]:
+        return self._copy("letters")
+
+    def add_letter(self, letter: dict) -> dict:
+        with self._lock:
+            number = len(self._data["letters"]) + 1
+            return self._append("letters", {**letter, "id": f"l{number}"})
+
+    def mark_letters_read(self) -> None:
+        with self._lock:
+            letters = [{**item, "read": True} for item in self._data["letters"]]
+            self._commit({**self._data, "letters": letters})
 
     def add_decision(self, decision: dict) -> dict:
         with self._lock:

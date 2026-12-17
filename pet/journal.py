@@ -15,6 +15,8 @@ JOURNAL_MAX = 20
 
 def saw_of(record: dict | None, heart: str | None, trigger: str, time_slot: str | None = None) -> str:
     """펫이 본 것 한 줄: 저장한 일기의 상황·기분·마음, 또는 앱을 연 때."""
+    if trigger in ("morning", "evening"):
+        return "아침 체크인" if trigger == "morning" else "저녁 체크인"
     if trigger == "open" or record is None:
         return f"{time_slot or ''}에 앱을 열었어".strip()
     parts = [f"{record['situation']} 때"]

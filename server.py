@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import threading
 import traceback
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,10 +38,46 @@ CONTENT_TYPES = {
 }
 
 
+# 아침·저녁 체크인 시각. .env의 PET_MORNING, PET_EVENING으로 바꿀 수 있다(예: 08:30).
+CHECKIN_TIMES = {"morning": "09:00", "evening": "21:00"}
+CHECKIN_EVERY_SECONDS = 30
+
+
+def checkin_times(env: dict) -> dict:
+    """잘못 적은 시각은 무시하고 기본값을 쓴다."""
+    times = dict(CHECKIN_TIMES)
+    for slot, key in (("morning", "PET_MORNING"), ("evening", "PET_EVENING")):
+        value = env.get(key, "").strip()
+        if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+            times[slot] = value
+    return times
+
+
+def start_checkin_timer(service: PetService, times: dict, every: float = CHECKIN_EVERY_SECONDS) -> threading.Thread:
+    """서버가 켜져 있는 동안 정해진 시각마다 펫을 깨운다. 꺼져 있다 켜지면 오늘 놓친 것 하나를 바로 한다."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                service.run_due_checkins(datetime.now(), times)
+            except Exception:  # 체크인이 실패해도 서버는 계속 돈다.
+                traceback.print_exc()
+            stop.wait(every)
+
+    thread = threading.Thread(target=loop, name="checkin", daemon=True)
+    thread.stop = stop
+    thread.start()
+    return thread
+
+
 def build_service(env_path: str, data_path: str, make_ai=make_ai) -> tuple[PetService, bool]:
     """API 키는 여기(서버)에서만 읽는다."""
-    ai = make_ai(load_env(env_path))
-    return PetService(Store(data_path), ai), ai is not None
+    env = load_env(env_path)
+    ai = make_ai(env)
+    service = PetService(Store(data_path), ai)
+    service.checkin_times = checkin_times(env)
+    return service, ai is not None
 
 
 def status_payload(ai_enabled: bool) -> dict:
@@ -104,6 +142,10 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
     def post_helps(body):
         return {"answer": service.answer_helps(body.get("emotion"), body.get("action"), datetime.now())}
 
+    def post_checkin(body):
+        # 영상 촬영이나 확인용: 시각을 기다리지 않고 지금 체크인한다.
+        return {"letter": service.check_in(body.get("slot"), datetime.now())}
+
     def post_trial(body):
         return {"answer": service.answer_trial(
             body.get("emotion"), body.get("action"), body.get("answer"), datetime.now(),
@@ -127,6 +169,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
     routes = {
         "/api/answers/helps": post_helps,
         "/api/answers/trial": post_trial,
+        "/api/checkin": post_checkin,
+        "/api/letters/read": lambda body: service.read_letters(),
         "/api/answers/result": post_result,
         "/api/answers/result-text": post_result_text,
         "/api/answers/action-text": post_action_text,
@@ -195,6 +239,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
                 self._run(service.experiment_notebook)
             elif path == "/api/journal":
                 self._run(service.agent_journal)
+            elif path == "/api/letters":
+                self._run(service.letterbox)
             else:
                 found = static_file(web_dir, path)
                 if found is None:
@@ -220,9 +266,12 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
 
 
 def make_server(service: PetService, *, ai_enabled: bool, web_dir: str = "web",
-                host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
-    """port=0이면 빈 포트를 쓴다."""
-    return ThreadingHTTPServer((host, port), _make_handler(service, ai_enabled, web_dir))
+                host: str = HOST, port: int = PORT, checkin: dict | None = None) -> ThreadingHTTPServer:
+    """port=0이면 빈 포트를 쓴다. checkin에 시각을 주면 아침·저녁 체크인 타이머도 켠다."""
+    server = ThreadingHTTPServer((host, port), _make_handler(service, ai_enabled, web_dir))
+    if checkin:
+        start_checkin_timer(service, checkin)
+    return server
 
 
 def main() -> None:
@@ -238,7 +287,9 @@ def main() -> None:
         print("OPENROUTER_MODEL에 무료(:free)가 아닌 이름이 있어 AI를 끕니다.", flush=True)
         service.ai = None
         ai_enabled = False
-    server = make_server(service, ai_enabled=ai_enabled, web_dir=os.path.join(BASE_DIR, "web"))
+    times = getattr(service, "checkin_times", CHECKIN_TIMES)
+    server = make_server(service, ai_enabled=ai_enabled, web_dir=os.path.join(BASE_DIR, "web"), checkin=times)
+    print(f"펫은 아침 {times['morning']}, 저녁 {times['evening']}에 스스로 기록을 살펴봐요.", flush=True)
     mode = "AI 사용" if ai_enabled else "AI 설정이 없어 일기를 저장할 수 없음"
     print(f"http://{HOST}:{PORT} 를 브라우저에서 열어 주세요. ({mode}, 끄려면 Ctrl+C)", flush=True)
     try:

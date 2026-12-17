@@ -1048,6 +1048,119 @@ function renderNotebook(book) {
   box.append(grid);
 }
 
+// ── 펫의 편지: 아침·저녁에 펫이 스스로 기록을 살펴보고 남긴 편지 ──────────────
+const SLOT_TIME = { morning: "아침", evening: "저녁" };
+let lastLetterId = null;
+
+function letterAnswer(box, text) {
+  box.querySelector(".letter-actions")?.remove();
+  box.append(el("p", text, "letter-done"));
+}
+
+function renderLetterQuestion(letter, box) {
+  const q = letter.question;
+  if (!q) return;
+  const row = el("div", null, "letter-actions");
+  const button = (label, onClick) => {
+    const b = el("button", label, "btn");
+    b.type = "button";
+    b.addEventListener("click", () => onClick().catch(showError));
+    row.append(b);
+  };
+  if (q.kind === "trial") {
+    const decide = async (action, answer) => {
+      const saved = (await api("/api/answers/trial", { emotion: q.emotion, action, answer })).answer;
+      if (answer === "해 볼게") {
+        letterAnswer(box, `이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
+      } else if (saved.next) {
+        letterAnswer(box, `${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
+        renderLetterQuestion({ question: { ...q, action: saved.next.action } }, box);
+      } else {
+        letterAnswer(box, `${josa(talk(action), "은", "는")} 이번엔 안 하기로 했어.`);
+      }
+    };
+    button("해 볼게", () => decide(q.action, "해 볼게"));
+    button("다른 걸 할래", () => decide(q.action, "다른 걸 할래"));
+  } else if (q.kind === "result") {
+    q.options.forEach((answer) => button(answer, async () => {
+      const result = await api("/api/answers/result", { trial_id: q.trial_id, answer });
+      const name = talk(result.action);
+      let text = result.outcome === "good" ? "해 보니 조금 나아졌어." : result.outcome === "bad" ? "해 봤는데 그대로였어." : "이번엔 못 해 봤어. 다음엔 해 볼 수 있겠지.";
+      if (result.conclusion === "도움이 됐다") text += ` 이제 알겠어. ${FEEL_WHEN[result.emotion]} ${josa(name, "이", "가")} 도움이 돼.`;
+      else if (result.conclusion) text += ` 이제 알겠어. ${FEEL_WHEN[result.emotion]} ${josa(name, "은", "는")} 별로 도움이 안 돼.`;
+      letterAnswer(box, `${text} 실험 노트에 적어 뒀어.`);
+    }));
+  } else if (q.kind === "write") {
+    button("일기 쓰러 가기", async () => showTab("write"));
+  }
+  box.append(row);
+}
+
+function renderLetters({ letters, unread }) {
+  const badge = $("#unread");
+  badge.textContent = unread ? String(unread) : "";
+  badge.hidden = !unread;
+  const box = $("#letter");
+  box.replaceChildren();
+  if (!letters.length) {
+    box.append(el("p", "아직 편지가 없어요. 펫이 아침과 저녁에 스스로 기록을 살펴보고 편지를 남겨요.", "sub"));
+    $("#old-letters").hidden = true;
+    return;
+  }
+  const [latest, ...older] = letters;
+  const card = el("article", null, `letter ${latest.read ? "" : "letter-new"}`);
+  card.append(el("p", `${dayName(latest.date)} ${SLOT_TIME[latest.slot]} · ${latest.at.slice(11, 16)}`, "letter-when"));
+  card.append(el("p", latest.plan, "letter-plan"));
+  card.append(el("p", `펫이 살펴본 것: ${latest.noticed}`, "letter-noticed"));
+  // 질문은 아직 답하지 않은 가장 최근 편지에만 단추를 단다.
+  if (!latest.read || lastLetterId === null) renderLetterQuestion(latest, card);
+  box.append(card);
+  const old = $("#old-letters");
+  old.hidden = !older.length;
+  old.querySelector("ol").replaceChildren(...older.map((item) =>
+    el("li", `${dayName(item.date)} ${SLOT_TIME[item.slot]}: ${item.plan}`)));
+}
+
+async function loadLetters(fromTimer = false) {
+  const box = await api("/api/letters");
+  const latest = box.letters[0];
+  const isNew = latest && latest.id !== lastLetterId && !latest.read;
+  if (fromTimer && isNew && "Notification" in window && Notification.permission === "granted") {
+    new Notification("펫의 편지", { body: latest.plan });
+  }
+  if (!latest || latest.id !== lastLetterId || !fromTimer) renderLetters(box);
+  lastLetterId = latest ? latest.id : null;
+  document.title = box.unread ? `(${box.unread}) 나를 비추는 가상 펫` : "나를 비추는 가상 펫";
+}
+
+function setupLetters() {
+  const notify = $("#notify");
+  notify.hidden = !("Notification" in window) || Notification.permission !== "default";
+  notify.addEventListener("click", async () => {
+    await Notification.requestPermission();
+    notify.hidden = Notification.permission !== "default";
+  });
+  document.querySelectorAll("[data-checkin]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await api("/api/checkin", { slot: button.dataset.checkin });
+        await loadLetters();
+      } catch (error) { showError(error); }
+    });
+  });
+  // 편지를 펼쳐 보면 읽은 것으로 한다.
+  $("#letterbox").addEventListener("click", () => {
+    if ($("#unread").hidden) return;
+    api("/api/letters/read", {}).then((box) => {
+      $("#unread").hidden = true;
+      document.title = "나를 비추는 가상 펫";
+      $("#letter .letter")?.classList.remove("letter-new");
+    }).catch(() => {});
+  });
+  loadLetters().catch(showError);
+  setInterval(() => loadLetters(true).catch(() => {}), 60_000);
+}
+
 async function loadPatterns() {
   const box = $("#patterns");
   try {
@@ -1099,6 +1212,8 @@ async function start() {
     state.view = null;
     renderRoomView();
   });
+
+  setupLetters();
 
   const chosen = storedPet();
   if (chosen) state.pet = chosen;
