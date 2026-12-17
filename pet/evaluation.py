@@ -1,11 +1,11 @@
-"""요구사항 21·23번을 재는 채점 함수."""
+"""요구사항 21·23·42번을 재는 채점 함수."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
 from .ai_client import AIError
-from .extraction import main_index, sanitize_scenes
+from .extraction import main_index, sanitize_reading, sanitize_scenes
 from .service import PetService
 from .store import Store
 
@@ -47,3 +47,27 @@ def run_pets(spec: dict, ai, min_match: int = 8) -> dict:
             "passed": matched >= min_match,
         }
     return results
+
+
+def run_mirror(cases: list[dict], ai) -> list[dict]:
+    """요구 42: 가상 일기마다 AI가 읽은 마음과 제목, 속말을 모은다. 어색한지는 사람이 읽고 정한다.
+
+    점검: 마음이 예상한 것 중 하나인가, 제목과 속말이 규칙(길이, 충고·평가 없음)을 지켰는가.
+    """
+    rows = []
+    for case in cases:
+        try:
+            raw = ai.extract(case["diary"], EVAL_NOW.date().isoformat())
+        except AIError:
+            rows.append({"diary": case["diary"], "failed": True})
+            continue
+        reading = sanitize_reading(raw)
+        rows.append({
+            "diary": case["diary"],
+            "failed": False,
+            "reading": reading,
+            "heart_ok": reading["heart"] in case["hearts"],
+            "title_ok": reading["title"] is not None,
+            "inner_ok": reading["inner"] is not None,
+        })
+    return rows

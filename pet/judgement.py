@@ -5,7 +5,7 @@ AI는 고르지 않는다. 단계마다 해당했는지와 그 까닭을 남겨 
 
 from __future__ import annotations
 
-from .constants import ACTIONS, BAD_EMOTIONS, GOOD_EMOTIONS
+from .constants import ACTIONS, BAD_EMOTIONS, COMFORT_HEARTS, GOOD_EMOTIONS
 from .experiment import CONCLUDE_AT, HELPED, asked_helps, pending_trial, suggestion
 from .patterns import find_patterns, is_first_situation, latest_good_and_bad, pattern_of
 
@@ -70,6 +70,7 @@ STEPS = [
     ("check", "확인하기", "해 보기로 한 실험"),
     ("predict", "예측하기", "앞둔 일의 반복"),
     ("ask_emotion", "되묻기", "적힌 기분"),
+    ("recall", "기억하기", "좋았던 기억"),
     ("suggest", "먼저 해 보이기", "이 기분일 때 해 볼 행동"),
     ("ask_helps", "되묻기", "도움이 되는 행동을 아는지"),
     ("follow", "따라 하기", "여러 날 반복한 행동"),
@@ -230,6 +231,15 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             return False, f"오늘은 {FELT[emotion]}구나.", {}
         return False, "", {}  # 좋은 기분은 기억하기나 가만히 있기에서 말한다.
 
+    if step == "recall":
+        heart = (ctx.get("reading") or {}).get("heart")
+        if heart not in COMFORT_HEARTS or emotion not in BAD_EMOTIONS:
+            return False, "", {}
+        memory = good_memory(records, record)
+        if memory is None:
+            return False, f"오늘은 {heart}이 커 보여. 떠올릴 좋았던 날은 아직 없네.", {}
+        return True, _memory_line(memory, record), {"memory": memory, "heart": heart, "emotion": emotion}
+
     if step == "suggest":
         if emotion not in BAD_EMOTIONS:
             return False, "", {}
@@ -326,7 +336,41 @@ def _welcome(records: list[dict], today: str) -> tuple[str, dict]:
     return note, {"welcome": {"days": days, "date": last["date"]}, "insight": _remembered(last)}
 
 # 고른 단계마다 펫이 하기로 한 것(접힌 칸의 마지막 줄)
+# 마음마다 좋았던 기억을 떠올린 뒤 하고 싶은 것. 펫은 정해 주지 않고 내가 적게 한다.
+COMFORT_PLAN = {
+    "자책": "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어. 뭘 하면 좋을지 적어 볼래.",
+    "지침": "오늘은 좀 쉬어도 괜찮아. 뭘 하면 쉴 수 있을지 적어 볼래.",
+    "서운함": "서운한 마음, 그냥 넘기지 않을래. 뭘 하면 좀 풀릴지 적어 볼래.",
+    "착잡함": "마음이 무거울 땐 좋았던 날을 떠올려 볼래. 오늘은 뭘 해 볼지 적어 볼래.",
+    "답답함": "답답한 마음을 조금 풀어 주고 싶어. 뭘 하면 숨통이 트일지 적어 볼래.",
+}
+HEART_ME = {"자책": "자꾸 나를 탓하게 돼", "지침": "많이 지쳐 버렸어", "서운함": "마음이 서운해",
+            "착잡함": "마음이 무거워", "답답함": "답답해서 숨이 막혀"}
+DID_DAY = {
+    "폰 보기": "폰 보며 쉰", "눕기·자기": "푹 쉰", "먹기": "맛있는 걸 먹은", "공부": "공부를 마친",
+    "산책·운동": "산책한", "사람 만나기": "사람을 만난", "쇼핑": "구경을 다녀온", "청소·정리": "정리를 한",
+}
+
+
+def good_memory(records: list[dict], record: dict) -> dict | None:
+    """힘든 날에 떠올릴 좋았던 날: 같은 상황(기타 말고)에서 행동이 있는 좋은 기록, 없으면 이유가 있는 좋은 기록."""
+    good = [r for r in records if r.get("emotion") in GOOD_EMOTIONS and not r.get("planned")
+            and r["id"] != record["id"]]
+    good.sort(key=lambda r: (r["date"], r.get("seq", 0)), reverse=True)
+    same = [r for r in good if r["situation"] == record["situation"] != "기타" and r.get("action") in DID_DAY]
+    reasons = [r for r in good if r.get("reason")]
+    return (same or reasons or [None])[0]
+
+
+def _memory_line(memory: dict, record: dict) -> str:
+    if memory["situation"] == record["situation"] and memory.get("action") in DID_DAY:
+        return (f"{SITUATION_WHEN.get(memory['situation'], '그럴 때')}도 "
+                f"{DID_DAY[memory['action']]} 날은 기분이 좋았지.")
+    return f"전에는 {_reason_clause(memory['reason'])} 기분이 좋았던 날도 있었지."
+
+
 THEN = {
+    "recall": "그래서 좋았던 날을 먼저 떠올려 보기로 했어.",
     "predict": "그래서 이번에도 그럴지 물어보기로 했어.",
     "ask_emotion": "그래서 기분을 물어보기로 했어.",
     "ask_helps": "그래서 물어보기로 했어.",
@@ -385,6 +429,8 @@ def _plan(step: str, data: dict) -> str:
         return f"{TRY.get(action, f'{talk(action)} 다시 해 보는 건 어때?')} {past} 내가 먼저 해 볼게!"
     if step == "ask_helps":
         return f"{when(data['emotion'])} 뭘 하면 좀 나아지는지 알고 싶어."
+    if step == "recall":
+        return COMFORT_PLAN[data["heart"]]
     if step == "still" and "welcome" in data:
         days = data["welcome"]["days"]
         if days is None:
@@ -402,7 +448,8 @@ def _plan(step: str, data: dict) -> str:
 
 
 def _walk(records: list[dict], answers: list[dict], *, trigger: str, new_record: dict | None,
-          today: str | None, time_slot: str | None, resolved: dict | None) -> tuple:
+          today: str | None, time_slot: str | None, resolved: dict | None,
+          reading: dict | None = None) -> tuple:
     """정해 둔 순서로 모든 단계를 살핀다. (후보, 고를 때까지 살핀 단계, 고른 단계)"""
     if trigger == "save":
         if new_record is None:
@@ -417,7 +464,7 @@ def _walk(records: list[dict], answers: list[dict], *, trigger: str, new_record:
         raise ValueError("trigger: 'save' 또는 'open'이어야 해요.")
 
     ctx = {"records": records, "answers": answers, "trigger": trigger, "new_record": new_record,
-           "today": today, "time_slot": time_slot, "resolved": resolved}
+           "today": today, "time_slot": time_slot, "resolved": resolved, "reading": reading}
     names = {s: (choice, label) for s, choice, label in STEPS}
     looked, candidates, chosen = [], [], None
     for step in order:
@@ -502,6 +549,8 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
         return when_, f"또 {action} 하게 돼", "오늘도 그랬네."
     if step == "remember":
         return "오늘은", f"{_reason_clause(record['reason'])} 기분이 좋아!", "이래서 좋았구나!"
+    if step == "recall":
+        return "오늘은", HEART_ME[data["heart"]], "그래도 좋았던 날도 있었지."
     if step == "compare":
         return (SITUATION_WHEN.get(record["situation"], "그럴 때"), "좋은 날도 있고 힘든 날도 있었어",
                 "그래도 좋은 날도 있었지.")
@@ -535,15 +584,18 @@ def _followup(answers: list[dict]) -> dict | None:
 
 
 def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record: dict | None = None,
-          today: str | None = None, time_slot: str | None = None, resolved: dict | None = None) -> dict:
+          today: str | None = None, time_slot: str | None = None, resolved: dict | None = None,
+          reading: dict | None = None) -> dict:
     """정해 둔 순서로 살피기 → 처음 해당하는 것 고르기 → 반응 만들기. 파일은 쓰지 않는다.
 
     resolved는 이번 일기로 결과가 들어온 실험이다(서비스가 이미 저장했다).
+    reading은 AI가 읽은 일기 전체의 마음(heart)과 거울 제목(title), 속말(inner)이다.
     """
     from .reaction import build_reaction  # reaction이 이 모듈을 쓰므로 여기서 가져온다.
 
     candidates, looked, chosen = _walk(records, answers, trigger=trigger, new_record=new_record,
-                                       today=today, time_slot=time_slot, resolved=resolved)
+                                       today=today, time_slot=time_slot, resolved=resolved,
+                                       reading=reading if trigger == "save" else None)
     if trigger == "open":
         new_record = None
     step, choice, note, data = chosen
@@ -559,6 +611,14 @@ def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record:
         time_slot=time_slot, ask=ASK_KIND.get(step), data=data,
     )
     when_, me, inner = _mirror(step, data, new_record, time_slot)
+    # 일기를 저장했을 때는 AI가 일기의 마음을 읽고 쓴 제목과 속말로 나를 비춘다.
+    # 실험 결과와 예측은 에이전트가 센 근거가 중심이라 정해 둔 문장을 쓴다.
+    reading = reading if trigger == "save" else None
+    if reading and step not in ("check", "predict"):
+        if reading.get("title"):
+            when_, me = reading["title"]["when"], reading["title"]["me"]
+        inner = reading.get("inner") or inner
     decision["mirror"] = {"when": when_, "me": me}
+    decision["heart"] = (reading or {}).get("heart")
     reaction["speech"] = inner  # 말풍선은 펫이 비춘 나의 속말
     return {"candidates": candidates, "decision": decision, "reaction": reaction}

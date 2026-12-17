@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 
 from .ai_client import AIError
-from .constants import ACTIONS, EMOTIONS, MAX_SCENES, SITUATIONS, TIME_SLOTS
+from .constants import (ACTIONS, EMOTIONS, HEARTS, MAX_SCENES, SITUATIONS, TIME_SLOTS, TITLE_ME_MAX,
+                        TITLE_WHEN_MAX)
+from .constants import LINE_MAX, TITLE_SLACK
 from .records import clean_line, clean_quote, time_slot_of
 
 WHAT_MAX = 12  # 한 일의 짧은 이름
@@ -36,6 +38,33 @@ def sanitize_extraction(raw) -> dict:
         "time_slot": pick("time_slot", TIME_SLOTS),
         "reason": reason.strip() if isinstance(reason, str) and reason.strip() else None,
         "planned": planned if isinstance(planned, bool) else False,
+    }
+
+
+# 펫은 비추기만 한다. 충고·평가·위로의 말이 든 제목은 쓰지 않는다.
+NOT_MIRROR = ("해야", "하세요", "해 봐", "해봐", "힘내", "괜찮을 거야", "괜찮아질 거야", "잘했어", "못했어")
+
+
+def _short(value, limit: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    words = " ".join(value.split())
+    if not words or len(words) > limit or any(bad in words for bad in NOT_MIRROR):
+        return None
+    return words
+
+
+def sanitize_reading(raw) -> dict:
+    """일기 전체의 마음과 거울 제목, 속말. 맞지 않는 값은 None으로 두고 화면은 정해 둔 문장을 쓴다."""
+    data = raw if isinstance(raw, dict) else {}
+    heart = data.get("heart")
+    title = data.get("title") if isinstance(data.get("title"), dict) else {}
+    when = _short(title.get("when"), TITLE_WHEN_MAX + TITLE_SLACK)
+    me = _short(title.get("me"), TITLE_ME_MAX + TITLE_SLACK)
+    return {
+        "heart": heart if heart in HEARTS else None,
+        "title": {"when": when, "me": me} if when and me else None,
+        "inner": _short(clean_line(data.get("inner")), LINE_MAX),
     }
 
 
@@ -87,4 +116,5 @@ def extract_fields(diary: str, ai, now: datetime) -> dict:
         "source": "ai" if isinstance(raw, dict) else "manual",
         "fields": fields,
         "scenes": scenes,
+        "reading": sanitize_reading(raw),
     }

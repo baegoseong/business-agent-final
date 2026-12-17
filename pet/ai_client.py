@@ -8,7 +8,8 @@ import sys
 import urllib.error
 import urllib.request
 
-from .constants import ACTIONS, EMOTIONS, LINE_MAX, MAX_SCENES, SITUATIONS, TIME_SLOTS
+from .constants import (ACTIONS, EMOTIONS, HEARTS, LINE_MAX, MAX_SCENES, SITUATIONS, TIME_SLOTS,
+                        TITLE_ME_MAX, TITLE_WHEN_MAX)
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 EXTRACT_KEYS = ("situation", "emotion", "action", "time_slot", "reason", "planned")
@@ -24,13 +25,19 @@ def _scene(situation, emotion, action, time_slot, reason, line, quote, planned=F
             "reason": reason, "planned": planned, "line": line, "quote": quote}
 
 
-# 지시문에 넣는 보기. 일기를 어떻게 장면으로 나누는지 보여 준다.
+def _reading(heart, when, me, inner) -> dict:
+    return {"heart": heart, "title": {"when": when, "me": me}, "inner": inner}
+
+
+# 지시문에 넣는 보기. 일기를 어떻게 장면으로 나누는지, 일기의 마음을 어떻게 읽는지 보여 준다.
 _EXAMPLES = (
-    ("팀플 자료가 또 안 옴. 하 개빡쳐서 치킨 시켜 먹음", [
+    ("팀플 자료가 또 안 옴. 하 개빡쳐서 치킨 시켜 먹음",
+     _reading("답답함", "팀플 자료가 또 안 와서", "결국 치킨으로 화를 달랜 나", "나만 애태우는 것 같아…"), [
         _scene("과제", "짜증", "먹기", None, "팀플 자료가 또 안 와서", "자료가 또 안 와? 치킨이다!",
                "하 개빡쳐서 치킨 시켜 먹음"),
     ]),
-    ("아침부터 비 와서 처졌는데 알바에서 진상 손님 때문에 열받음. 집 와서 설거지하고 좀 걸으니까 풀렸다", [
+    ("아침부터 비 와서 처졌는데 알바에서 진상 손님 때문에 열받음. 집 와서 설거지하고 좀 걸으니까 풀렸다",
+     _reading("후련함", "처지고 열받은 하루였지만", "걷고 나니 조금 풀린 나", "그래도 잘 버텼다."), [
         _scene("기타", "우울", None, "아침", "비가 와서", "비 오니까 축 처진다…",
                "아침부터 비 와서 처졌는데"),
         _scene("일·알바", "짜증", None, None, "진상 손님 때문에", "진상 손님, 진짜 열받아!",
@@ -40,24 +47,40 @@ _EXAMPLES = (
         _scene("일·알바", "편안", "산책·운동", None, "좀 걸어서", "걸으니까 풀리네.",
                "좀 걸으니까 풀렸다"),
     ]),
-    ("내일 발표인데 벌써부터 떨려", [
+    ("내일 발표인데 벌써부터 떨려",
+     _reading("걱정", "발표를 하루 앞두고", "벌써부터 떨리는 나", "잘할 수 있을까…"), [
         _scene("발표·시험", "불안", None, None, "내일 발표라서", "내일 발표라니 떨려…",
                "내일 발표인데 벌써부터 떨려", planned=True),
     ]),
-    ("저녁에 한강 한 바퀴 걸었다", [
+    ("저녁에 한강 한 바퀴 걸었다",
+     _reading("평온", "저녁에", "한강을 한 바퀴 걸은 나", "바람 좋다."), [
         _scene("휴식", None, "산책·운동", "저녁", None, "한강 한 바퀴 걷자!",
                "저녁에 한강 한 바퀴 걸었다"),
     ]),
 )
 _EXAMPLE_TEXT = "\n".join(
-    f"일기: {diary}\n답: {json.dumps({'scenes': scenes}, ensure_ascii=False)}"
-    for diary, scenes in _EXAMPLES
+    f"일기: {diary}\n답: {json.dumps({**reading, 'scenes': scenes}, ensure_ascii=False)}"
+    for diary, reading, scenes in _EXAMPLES
 )
 
 EXTRACT_PROMPT = f"""너는 사용자를 따라 하는 가상 펫이다. 사용자가 자유롭게 쓴 한국어 일기를 읽고 JSON 객체 하나만 답한다.
 말이 짧거나 거칠거나, 줄임말·신조어·이모티콘·오타가 있어도 뜻을 읽어 가장 가까운 값을 고른다.
 
-일기를 시간 순서대로 장면으로 나눠 {{"scenes": [장면, ...]}} 모양으로 답한다.
+먼저 일기 전체의 마음을 읽고, 일기를 시간 순서대로 장면으로 나눠
+{{"heart": ..., "title": {{"when": ..., "me": ...}}, "inner": ..., "scenes": [장면, ...]}} 모양으로 답한다.
+
+"heart": {json.dumps(HEARTS, ensure_ascii=False)} 중 하나. 글쓴이가 이 일기에서 가장 크게 품은 마음이다.
+  기분(감정)보다 한 걸음 더 들어가 읽는다. 예: 실수해서 "한심하다"고 하면 자책, 둘 중에 못 고르면 고민,
+  좋았다가 무거워지면 착잡함, 앞으로 하겠다고 마음먹으면 다짐.
+
+"title": 펫이 글쓴이를 거울처럼 비추는 그림일기 제목. 글쓴이 자신의 말투(반말, 1인칭)로 쓴다.
+  "when"은 어떤 때인지 {TITLE_WHEN_MAX}자 이하, "me"는 그때의 나를 담은 한마디 {TITLE_ME_MAX}자 이하.
+  "me"는 감정을 담되 일기에 있는 일만 말한다. 충고, 평가, 진단, 위로하는 말은 쓰지 않는다.
+  예: {{"when": "마지막 시험이 끝났는데", "me": "실수 하나에 나를 탓하고 있어"}}
+
+"inner": 그 순간 글쓴이의 속마음 한마디. 반말, {LINE_MAX}자 이하. 충고나 평가는 하지 않는다.
+
+이어서 장면을 나눈다.
 - 한 일이나 기분이 바뀔 때마다 장면 하나다. 장면 하나에는 행동 하나와 감정 하나만 담는다.
 - 하루의 흐름을 빠뜨리지 않는다. 처음의 기분, 힘들게 한 일, 기분을 바꾼 행동을 각각 장면으로 남긴다.
 - 여러 행동 끝에 한 기분이 생겼으면 행동마다 장면을 만들고 모두 그 기분을 적는다.

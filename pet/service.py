@@ -63,7 +63,7 @@ class PetService:
             basis = self._basis(records)
             outcome = judge(
                 self._history(records, basis), self.store.answers,
-                trigger="save", new_record=basis, resolved=resolved,
+                trigger="save", new_record=basis, resolved=resolved, reading=result.get("reading"),
             )
             return {
                 "saved": True,

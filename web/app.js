@@ -528,6 +528,7 @@ function renderFlow(basis, decision) {
     now.append(el("span", [
       basis.planned ? `${basis.situation}을 앞두고` : situationWhen(basis.situation),
       basis.emotion ? `기분 ${basis.emotion}` : "기분은 아직 몰라요",
+      !past && decision.heart ? `마음 ${decision.heart}` : null,
       basis.planned ? null : `한 일 ${{ 기타: "그 밖의 일", undefined: "없음", null: "없음" }[basis.action] || basis.action}`,
     ].filter(Boolean).join(", "), "flow-facts"));
   }
@@ -769,6 +770,25 @@ function renderQuestion(question, box = $("#question"), followup = false) {
 
   if (question.kind === "helps") {
     askHelps(question.emotion, question.options);
+    return;
+  }
+
+  // 좋았던 날을 떠올린 뒤: 무엇을 할지는 내가 적는다.
+  if (question.kind === "plan") {
+    box.replaceChildren();
+    textRow("오늘 나를 위해 해 볼 것을 적어 줘", async (text) => {
+      const action = await readAction(text);
+      if (!action) return false;
+      const waiting = state.result && state.result.decision.followup;
+      if (!waiting && BAD.includes(question.emotion)) {
+        await decideTrial(question.emotion, action, "해 볼게");
+      } else {
+        box.replaceChildren();
+        plan(`오늘은 ${josa(talk(action), "을", "를")} 해 보기로 했어.`);
+        say("한번 해 보자!");
+      }
+      return true;
+    });
     return;
   }
 

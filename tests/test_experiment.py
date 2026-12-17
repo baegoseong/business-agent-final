@@ -275,6 +275,70 @@ class ActionTextTest(unittest.TestCase):
         self.assertEqual((row["action"], row["good"]), ("노래방 가기", 1))
 
 
+class ReadingTest(unittest.TestCase):
+    """요구 41: AI가 읽은 일기의 마음과 거울 제목, 속말."""
+
+    def test_keeps_good_values(self):
+        from pet.extraction import sanitize_reading
+        reading = sanitize_reading({"heart": "자책", "title": {"when": "마지막 시험이 끝났는데",
+                                                              "me": "실수 하나에 나를 탓하고 있어"},
+                                    "inner": "그래도 끝까지 해냈잖아…"})
+        self.assertEqual(reading, {"heart": "자책",
+                                   "title": {"when": "마지막 시험이 끝났는데", "me": "실수 하나에 나를 탓하고 있어"},
+                                   "inner": "그래도 끝까지 해냈잖아…"})
+
+    def test_drops_advice_long_or_unknown(self):
+        from pet.extraction import sanitize_reading
+        reading = sanitize_reading({"heart": "슬픔", "title": {"when": "시험 끝나고", "me": "힘내! 다음엔 잘할 거야"},
+                                    "inner": "가" * 31})
+        self.assertEqual(reading, {"heart": None, "title": None, "inner": None})
+
+    def exam_day(self, reading):
+        ai = FakeAI(extract={"heart": reading.get("heart"), "title": reading.get("title"), "inner": reading.get("inner"),
+                             "scenes": [{"situation": "발표·시험", "emotion": "우울", "action": None,
+                                         "time_slot": "저녁", "reason": "계산 실수", "planned": False}]})
+        service = PetService(Store(None), ai)
+        service.save_record(fields("발표·시험", "사람 만나기", "기쁨", date="2026-11-20"), "시험 끝나고 친구랑 놀았다", NOW)
+        service.answer_helps("우울", None, NOW)
+        return service.tell("마지막 시험에서 실수해서 한심하고 우울해", "2026-12-17", NOW)
+
+    def test_self_blame_recalls_a_good_day(self):
+        saved = self.exam_day({"heart": "자책", "title": {"when": "마지막 시험이 끝났는데",
+                                                         "me": "실수 하나에 나를 탓하고 있어"},
+                               "inner": "그래도 끝까지 해냈잖아…"})
+        decision = saved["decision"]
+        self.assertEqual(decision["choice"], "기억하기")
+        self.assertEqual(decision["heart"], "자책")
+        self.assertEqual(decision["insight"], "시험이나 발표 때도 사람을 만난 날은 기분이 좋았지.")
+        self.assertEqual(decision["plan"], "오늘은 나를 탓하기보다, 해낸 나를 챙겨 주고 싶어. 뭘 하면 좋을지 적어 볼래.")
+        self.assertEqual(decision["mirror"], {"when": "마지막 시험이 끝났는데", "me": "실수 하나에 나를 탓하고 있어"})
+        self.assertEqual(saved["reaction"]["speech"], "그래도 끝까지 해냈잖아…")
+        self.assertEqual(saved["reaction"]["question"]["kind"], "plan")
+
+    def test_without_a_title_uses_set_words(self):
+        decision = self.exam_day({"heart": "자책"})["decision"]
+        self.assertEqual(decision["mirror"], {"when": "오늘은", "me": "자꾸 나를 탓하게 돼"})
+
+    def test_other_hearts_keep_the_usual_order(self):
+        self.assertEqual(self.exam_day({"heart": "걱정"})["decision"]["choice"], "비교하기")
+
+
+class MirrorEvaluationTest(unittest.TestCase):
+    """요구 42: 가상 일기 10개 점검표."""
+
+    def test_fixture_and_run(self):
+        from pet.evaluation import run_mirror
+        from tests.test_acceptance import load
+        cases = load("mirror_cases.json")
+        self.assertEqual(len(cases), 10)
+        ai = FakeAI(extract={"heart": "자책", "title": {"when": "시험 끝나고", "me": "나를 탓하고 있어"},
+                             "inner": "그래도 해냈어", "situation": "기타", "emotion": None, "action": None,
+                             "time_slot": None, "reason": None, "planned": False})
+        rows = run_mirror(cases, ai)
+        self.assertEqual([r["heart_ok"] for r in rows][:2], [True, False])
+        self.assertTrue(all(r["title_ok"] and r["inner_ok"] for r in rows))
+
+
 class StepsTest(unittest.TestCase):
     """요구 7·31·32: 고를 때까지 살핀 단계와 까닭, 알아챈 것과 정한 것을 남긴다."""
 

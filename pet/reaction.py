@@ -159,6 +159,12 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
 
     if choice == "기억하기":
         record = _need(new_record, choice)
+        memory = data.get("memory")
+        if memory:  # 힘든 날에 좋았던 날을 떠올린다. 무엇을 할지는 내가 적는다.
+            question = _question("plan", "뭘 하면 좋을지 적어 볼래?", record_id=record["id"],
+                                 emotion=new_emotion)
+            return _reaction(choice, pose_of(memory.get("action")), "편안", "그래도 좋았던 날도 있었지.",
+                             question=question, evidence_ids=[memory["id"]])
         return _reaction(choice, pose_of(record.get("action")), new_emotion, "좋았구나! 기억해 둘게.")
 
     if choice == "가만히 있기":
