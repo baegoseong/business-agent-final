@@ -345,6 +345,33 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(self.exam_day({"heart": "걱정"})["decision"]["choice"], DEMO)
 
 
+class JournalTest(unittest.TestCase):
+    """요구 43: 펫의 일지는 펫이 본 것 → 정한 것 → 한 것 → 기다리는 것을 최근 것부터 보여 준다."""
+
+    def test_a_round_is_written_down(self):
+        service = PetService(Store(None))
+        saved = service.save_record(fields("일·알바", None, "짜증", reason="손님", date="2026-12-01"), "짜증", NOW)
+        action = saved["reaction"]["question"]["action"]
+        service.answer_trial("짜증", action, "해 볼게", NOW + timedelta(minutes=1))
+        trial = service.store.answers[-1]
+        service.answer_result(trial["id"], "나아졌어", NOW + timedelta(minutes=2))
+        entries = service.agent_journal()["entries"]
+
+        self.assertEqual([e["who"] for e in entries], ["me", "me", "pet"])  # 최근 것부터
+        pet = entries[-1]
+        self.assertEqual(pet["saw"], "일·알바 때, 기분 짜증, 한 일 없음")
+        self.assertIn("골랐어", pet["decided"])
+        self.assertTrue(pet["did"].startswith(f"이번엔 {action[:2]}"))
+        started = entries[1]
+        self.assertEqual(started["saw"], "내 답: 해 볼게")
+        from pet.judgement import talk
+        self.assertEqual(started["waiting"], f"짜증 날 때 {talk(action)} 결과")
+        self.assertEqual(entries[0]["saw"], "내 답: 나아졌어")
+
+    def test_empty(self):
+        self.assertEqual(PetService(Store(None)).agent_journal(), {"entries": []})
+
+
 class MirrorEvaluationTest(unittest.TestCase):
     """요구 42: 가상 일기 10개 점검표."""
 

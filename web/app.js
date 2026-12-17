@@ -985,6 +985,31 @@ function renderPreview() {
 const FEEL_WHEN = { "불안": "불안할 때", "우울": "우울할 때", "짜증": "짜증 날 때", "피곤": "피곤할 때" };
 
 // 펫의 실험 노트: 기분마다 알아낸 것, 알아보는 중인 것, 아직 모르는 것.
+// 펫의 일지: 펫이 본 것 → 정한 것 → 한 것 → 기다리는 것을 최근 것부터 보여 준다.
+function renderJournal(journal) {
+  const box = $("#journal");
+  box.replaceChildren(el("h2", "펫의 일지"),
+    el("p", "펫이 무엇을 보고, 무엇을 정하고, 무엇을 했는지 적어 둔 거예요. 최근 것부터 보여요.", "sub"));
+  if (!journal.entries.length) {
+    box.append(el("p", "아직 적은 게 없어요. 일기를 쓰면 펫이 여기에 적어요.", "sub"));
+    return;
+  }
+  const list = el("ol", null, "journal-list");
+  journal.entries.forEach((entry) => {
+    const item = el("li", null, `journal-item ${entry.who}`);
+    const date = entry.at.slice(0, 10);
+    const hour = entry.at.slice(11, 16);
+    item.append(el("p", `${dayName(date)} ${hour} · ${entry.who === "me" ? "내 답을 듣고" : "펫이 살펴보고"}`, "journal-when"));
+    const rows = [["본 것", entry.saw], ["알아챈 것", entry.noticed],
+                  ["정한 것", entry.decided], ["한 것", entry.did], ["기다리는 것", entry.waiting]];
+    const table = el("dl", null, "journal-rows");
+    rows.filter(([, text]) => text).forEach(([label, text]) => table.append(el("dt", label), el("dd", text)));
+    item.append(table);
+    list.append(item);
+  });
+  box.append(list);
+}
+
 function renderNotebook(book) {
   const box = $("#notebook");
   box.replaceChildren(el("h2", "펫의 실험 노트"),
@@ -1015,7 +1040,7 @@ function renderNotebook(book) {
       list.append(el("li", `${row.action}: 알아보는 중 (${said}${row.text})`, "learning"));
     });
     if (!list.children.length) {
-      list.append(el("li", entry.asked ? "아직 모름. 물어봤지만 해 본 결과가 없어요." : "아직 모름. 이 기분일 때 물어볼게요.", "unknown"));
+      list.append(el("li", "아직 모름. 이 기분일 때 펫이 해 볼 행동을 골라 알아볼게요.", "unknown"));
     }
     card.append(list);
     grid.append(card);
@@ -1026,7 +1051,9 @@ function renderNotebook(book) {
 async function loadPatterns() {
   const box = $("#patterns");
   try {
-    const [{ patterns }, , book] = await Promise.all([api("/api/patterns"), loadRecords(), api("/api/notebook")]);
+    const [{ patterns }, , book, journal] = await Promise.all([
+      api("/api/patterns"), loadRecords(), api("/api/notebook"), api("/api/journal")]);
+    renderJournal(journal);
     renderNotebook(book);
     box.replaceChildren();
     if (!patterns.length) {

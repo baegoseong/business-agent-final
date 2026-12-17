@@ -441,3 +441,63 @@ textarea {
 .pine { fill: #2f6b5e; stroke: var(--line); stroke-width: 3; stroke-linejoin: round; }
 .snow-flat, .flake { fill: #fff; }
 .floor { fill: #c99366; }
+
+/* 펫의 일지 */
+.journal { margin-bottom: 24px; }
+.journal-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 520px; overflow-y: auto; }
+.journal-item { margin-bottom: 10px; padding: 10px 14px; background: var(--paper);
+  border: 3px solid var(--edge); border-left-width: 8px; border-radius: var(--hand-box); }
+.journal-item.pet { border-left-color: var(--teal); }
+.journal-item.me { border-left-color: var(--talk-edge); }
+.journal-when { margin: 0 0 6px; font: 0.95rem var(--title); color: var(--soft); }
+.journal-rows { display: grid; grid-template-columns: 6.5em 1fr; gap: 3px 10px; margin: 0; font-size: 0.92rem; }
+.journal-rows dt { font-weight: 700; color: var(--soft); }
+.journal-rows dd { margin: 0; }
+
+/* 기록 화면: 넓은 화면에서는 일지 · 실험 노트 · 반복한 모습을 세 칸으로 한 눈에 본다.
+   칸마다 화면 높이에 맞추고 안에서만 스크롤한다. 좁은 화면은 위아래로 쌓는다. */
+@media (min-width: 1000px) {
+  main:has(> #view-me:not([hidden])) { max-width: 1280px; }
+  #view-me:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr 1fr;
+    gap: 16px;
+    align-items: stretch;
+    margin-top: 12px;
+  }
+  #view-me > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: calc(100vh - 310px);  /* 위의 간판과 메뉴를 뺀 높이 */
+    min-height: 420px;
+    margin: 0;
+    padding: 4px 14px 12px;
+    background: rgba(255, 255, 255, 0.55);
+    border: 3px solid var(--edge);
+    border-radius: var(--hand-box);
+    overflow-y: auto;
+  }
+  #view-me > div > h2 {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    margin: 0 -14px 4px;
+    padding: 12px 14px 8px;
+    background: var(--snow);
+    border-bottom: 2px solid var(--edge);
+  }
+  #view-me .sub { margin-top: 0; font-size: 0.88rem; }
+  .journal-list { max-height: none; overflow: visible; }
+  .notebook-grid { grid-template-columns: 1fr; gap: 8px; }
+  #patterns .pattern { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 2px dashed var(--edge); }
+  #patterns .pattern:last-child { border-bottom: 0; }
+  #patterns .pattern h2 { margin: 8px 0 0; font-size: 1.05rem; }
+  #patterns .past-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #patterns .past { padding: 0 4px 6px; }
+  #patterns .past-date { padding: 4px 0; font-size: 0.75rem; }
+  #patterns .past-mood { margin: 6px 0 2px; font-size: 0.8rem; }
+  #patterns .past-words { font-size: 0.85rem; -webkit-line-clamp: 2; }
+  #patterns .past details { display: none; }
+  #patterns .tally { margin: 8px 0 0; font-size: 0.95rem; }
+}

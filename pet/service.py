@@ -21,6 +21,7 @@ from .experiment import (
     resolve_with_records,
 )
 from .extraction import extract_fields, main_index
+from .journal import journal_view, saw_of, waiting_of
 from .judgement import judge, pick_plan, prediction_target
 from .patterns import find_patterns
 from .records import build_record, time_slot_of
@@ -170,16 +171,17 @@ class PetService:
         with self._lock:
             if answer == TRIAL_ANSWERS[0] and pending_trial(self.store.answers):
                 raise ValueError("answer(답): 이미 결과를 기다리는 실험이 있어요.")
-            saved = self.store.add_answer({"kind": "trial", "emotion": emotion, "action": action,
-                                           "answer": answer, "after_seq": self.store.last_seq,
-                                           "at": _stamp(now)})
+            answer_item = {"kind": "trial", "emotion": emotion, "action": action,
+                           "answer": answer, "after_seq": self.store.last_seq, "at": _stamp(now)}
             if answer == TRIAL_ANSWERS[0]:
-                return saved
-            # [다른 걸 할래]: 그 행동은 빼고 펫이 다음 후보를 스스로 고른다.
+                return self.store.add_answer(answer_item)
+            # [다른 걸 할래]: 그 행동은 빼고 펫이 다음 후보를 스스로 고른다. 고른 것은 일지에 남긴다.
             done = [r for r in self.store.records if not r.get("planned")]
             last = max(done, key=lambda r: r.get("seq", 0)) if done else {}
-            pick = choose(self.store.records, self.store.answers, emotion, situation=last.get("situation"),
-                          time_slot=last.get("time_slot"), avoid=last.get("action"))
+            pick = choose(self.store.records, self.store.answers + [{**answer_item, "id": "skip"}], emotion,
+                          situation=last.get("situation"), time_slot=last.get("time_slot"),
+                          avoid=last.get("action"))
+            saved = self.store.add_answer({**answer_item, "next": pick["action"] if pick else None})
             return {**saved, "next": {"action": pick["action"], "plan": pick_plan(pick, emotion)} if pick else None}
 
     def _waiting(self, trial_id: str) -> dict:
@@ -240,6 +242,10 @@ class PetService:
                     "left": max(CONCLUDE_AT - row["good"] - row["bad"], 0) if row else CONCLUDE_AT,
                     "emotion": trial["emotion"], "action": trial["action"]}
 
+    def agent_journal(self) -> dict:
+        """기록 화면의 펫의 일지(최근 것부터)."""
+        return {"entries": journal_view(self.store.answers, self.store.decisions)}
+
     def experiment_notebook(self) -> dict:
         """기록 화면의 실험 노트."""
         return notebook_view(self.store.records, self.store.answers)
@@ -247,6 +253,7 @@ class PetService:
     def _finish(self, trigger: str, record_id: str | None, outcome: dict, now: datetime) -> dict:
         """선택 이유를 저장하고 근거 일기를 붙인다."""
         decision, reaction = outcome["decision"], outcome["reaction"]
+        by_id = {r["id"]: r for r in self.store.records}
         self.store.add_decision({
             "trigger": trigger,
             "record_id": record_id,
@@ -256,8 +263,13 @@ class PetService:
             "reason": decision["reason"],
             "evidence_ids": reaction["evidence_ids"],
             "at": _stamp(now),
+            # 펫의 일지: 본 것, 알아챈 것, 정한 것, 한 것, 기다리는 것
+            "saw": saw_of(by_id.get(record_id), decision.get("heart"), trigger, time_slot_of(now.hour)),
+            "noticed": decision.get("insight"),
+            "then": decision.get("then"),
+            "plan": decision.get("plan"),
+            "waiting": waiting_of(pending_trial(self.store.answers)),
         })
-        by_id = {r["id"]: r for r in self.store.records}
         evidence = [
             {"id": i, "date": by_id[i]["date"], "diary": by_id[i].get("diary")}
             for i in reaction["evidence_ids"]

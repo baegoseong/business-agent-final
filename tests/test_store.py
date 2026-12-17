@@ -19,7 +19,8 @@ DECISION = {"trigger": "save", "record_id": "r1", "choice": "가만히 있기",
             "reason": "해당하는 것이 없어서", "evidence_ids": [],
             "at": "2026-12-02T21:00:00"}
 DECISION_KEYS = {"id", "trigger", "record_id", "choice", "candidates", "decided_by",
-                 "reason", "evidence_ids", "at"}
+                 "reason", "evidence_ids", "at",
+                 "saw", "noticed", "then", "plan", "waiting"}  # 펫의 일지
 
 
 def temp_path(test):

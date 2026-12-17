@@ -193,6 +193,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
                 self._run(lambda: {"records": service.history()})
             elif path == "/api/notebook":
                 self._run(service.experiment_notebook)
+            elif path == "/api/journal":
+                self._run(service.agent_journal)
             else:
                 found = static_file(web_dir, path)
                 if found is None:
