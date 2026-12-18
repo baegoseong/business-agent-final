@@ -41,7 +41,11 @@ class TellCase(unittest.TestCase):
         self.store = Store(self.path)
 
     def tell(self, ai, diary=DIARY, date=None):
-        return PetService(self.store, ai).tell(diary, date, NOW)
+        service = PetService(self.store, ai)
+        result = service.tell(diary, date, NOW)
+        if service._seeker:  # 펫이 새로운 것을 찾고 돌아올 때까지 기다린다.
+            service._seeker.join(5)
+        return result
 
     def assert_nothing_saved(self):
         self.assertEqual(self.store.records, [])
@@ -157,6 +161,8 @@ class NoItemKeyTest(TellCase):
         self.sent = []
 
         def transport(url, headers, body, timeout):
+            if json.loads(body)["temperature"]:  # 새 아이디어를 떠올리는 호출은 따로 센다.
+                return responses[-1]
             self.sent.append(body)
             return responses[min(len(self.sent), len(responses)) - 1]
 

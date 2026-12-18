@@ -66,11 +66,18 @@ const state = {
   playing: false,
   said: null,    // 질문에 답한 뒤 말풍선
   planNote: null, // 질문에 답한 뒤 펫이 새로 정한 것
+  joy: null,     // 좋았던 일을 또 하려고 펫이 한 일
   act: null,     // 앞둔 일을 위해 펫이 스스로 한 일(일정에 넣기, 옮기기, 바꾸기)
 };
 
 // 방금 쓴 일기나 장면을 보는 동안에는 나를 비추고, 그 밖에는 펫이 한 일을 먼저 보여 준다.
-const actNow = () => (state.act && !state.fresh && state.view === null && !state.playing ? state.act : null);
+const actNow = () => {
+  if (state.view !== null || state.playing) return null;
+  if (!state.fresh) return state.act || state.joy;
+  // 방금 쓴 좋은 날의 일기에서 펫이 일정을 넣었으면 그것을 보여 준다.
+  const record = state.result && state.result.record;
+  return record && state.joy && state.joy.record_id === record.id ? state.joy : null;
+};
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -349,7 +356,9 @@ function renderPage(record) {
   props.hidden = empty;
   if (!empty) {
     addProp(props, "날짜", $("#when").textContent);
-    addProp(props, "기분", record.emotion ? tag(record.emotion, MOOD_CLASS[record.emotion]) : el("span", "아직 몰라요", "dim"));
+    // 계획하는 일기에서는 안 적힌 기분을 굳이 보여 주지 않는다.
+    const planning = state.result && state.result.reaction.choice === "계획하기";
+    if (record.emotion || !planning) addProp(props, "기분", record.emotion ? tag(record.emotion, MOOD_CLASS[record.emotion]) : el("span", "아직 몰라요", "dim"));
     addProp(props, "상황", tag(record.planned ? `${record.situation}, 앞둔 일` : record.situation));
     const did = { 기타: "그 밖의 일", undefined: "없음", null: "없음" }[record.action] || record.action;
     addProp(props, "한 일", record.action ? did : el("span", "없음", "dim"));
@@ -402,7 +411,8 @@ function renderMirror() {
     void stage.offsetWidth; // 애니메이션을 처음부터 다시 돌린다.
     stage.classList.add("appear");
   }
-  if (actNow()) speech = state.said || state.act.speech;
+  const act = actNow();
+  if (act) speech = state.said || act.speech;
   // 말풍선이 그림 위쪽에 놓이는 폭에서도 같은 하늘색 안에 있게 한다.
   stage.parentElement.style.background = SKY[expression] || SKY["기본"];
   $("#bubble").textContent = speech;
@@ -623,6 +633,28 @@ async function playScenes() {
   renderRoomView();
 }
 
+// 펫이 새로운 것을 찾으러 나갔으면 돌아올 때까지 편지함을 살핀다.
+async function waitForPet(recordId) {
+  for (let i = 0; i < 200; i += 1) {
+    const box = await loadLetters().catch(() => null);
+    if (box && !box.seeking) {
+      await refreshRail();
+      const latest = box.letters[0];
+      const here = state.fresh && state.result && state.result.record && state.result.record.id === recordId;
+      if (here && latest && latest.kind === "idea" && latest.record_id === recordId) {
+        state.said = latest.plan;
+        state.planNote = "찾았어. 편지에 써 뒀어.";
+        renderRoomView();
+      } else if (here && state.result.reaction.choice === "계획하기" && !actNow()) {
+        state.planNote = "편지에 써 뒀어.";
+        renderRoomView();
+      }
+      return;
+    }
+    await sleep(4000);
+  }
+}
+
 async function showSaved(result) {
   try {
     await loadRecords();
@@ -630,6 +662,7 @@ async function showSaved(result) {
     showError(error);
   }
   setRoom(result.records, result, true);
+  waitForPet(result.record.id);
   await playScenes();
 }
 
@@ -730,7 +763,7 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     } else if (saved.next) {
       // 펫이 그 행동을 빼고 다음 후보를 스스로 골랐다.
       plan(`${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
-      say("그럼 나 이거 먼저 해 볼게.");
+      say(saved.next.say || "그럼 나 이거 먼저 해 볼게.");
       askTrial(emotion, saved.next.action);
     } else {
       plan(`${josa(talk(action), "은", "는")} 이번엔 안 하기로 했어.`);
@@ -1166,6 +1199,24 @@ function renderNotebook(book) {
     board.append(column);
   });
   box.append(board);
+  if ((book.vows || []).length) {
+    const wishes = el("div", null, "good-reasons");
+    wishes.append(el("h3", "미루지 않기로 한 일"));
+    const list = document.createElement("ul");
+    book.vows.forEach((vow) => list.append(el("li", `${vow.name}: ${{
+      active: `${vow.total}조각 중 ${vow.step}조각 했어. 지금은 ${vow.now}`, waiting: "차례를 기다리는 중",
+      done: "시작했어", dropped: "내려놨어" }[vow.status]}`)));
+    wishes.append(list);
+    box.append(wishes);
+  }
+  if ((book.liked || []).length) {
+    const again = el("div", null, "good-reasons");
+    again.append(el("h3", "또 해 봐도 좋았던 일"));
+    const list = document.createElement("ul");
+    book.liked.forEach((item) => list.append(el("li", `${item.name}: 다시 한 ${item.total}번 중 ${item.good}번 좋았어`)));
+    again.append(list);
+    box.append(again);
+  }
   if (book.good_reasons.length) {
     const reasons = el("div", null, "good-reasons");
     reasons.append(el("h3", "기분이 좋았던 이유"));
@@ -1190,6 +1241,7 @@ async function refreshRail() {
       rail.append(item);
     };
     state.act = box.act;
+    state.joy = box.joy;
     renderRoomView();
     stat("기다리는 실험", el("span", box.act && box.act.waiting ? box.act.waiting : book.pending ? `${FEEL_WHEN[book.pending.emotion]} ${talk(book.pending.action)}` : "없어요", "stat-value"));
     const known = book.emotions.flatMap((e) => e.known.filter((r) => r.conclusion === "도움이 됐다").map((r) => `${FEEL_WHEN[e.emotion]} ${talk(r.action)}`));
@@ -1242,7 +1294,9 @@ function renderLetterQuestion(letter, box) {
       if (answer === "해 볼게") {
         letterAnswer(box, `이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
       } else if (saved.next) {
-        letterAnswer(box, `${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
+        letterAnswer(box, saved.next.say
+          ? `${josa(talk(action), "은", "는")} 뺐어. ${saved.next.say}`
+          : `${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
         renderLetterQuestion({ question: { ...q, action: saved.next.action } }, box);
       } else {
         letterAnswer(box, `${josa(talk(action), "은", "는")} 이번엔 안 하기로 했어.`);
@@ -1264,19 +1318,25 @@ function renderLetterQuestion(letter, box) {
       else if (result.conclusion) text += ` 이제 알겠어. ${FEEL_WHEN[result.emotion]} ${josa(name, "은", "는")} 별로 도움이 안 돼.`;
       letterAnswer(box, `${text} 실험 노트에 적어 뒀어.`);
     }));
+  } else if (q.kind === "joy" || q.kind === "vow") {
+    q.options.forEach((answer) => button(answer, async () => {
+      if (q.kind === "joy") await api("/api/answers/joy", { joy_id: q.joy_id, answer });
+      else await api("/api/answers/vow", { vow_id: q.vow_id, answer });
+      await loadLetters();
+    }));
   } else if (q.kind === "write") {
     button("일기 쓰러 가기", async () => showTab("write"));
   }
   letterInsert(box, row);
 }
 
-function renderLetters({ letters, unread, act, times = { morning: "09:00", evening: "21:00" } }) {
+function renderLetters({ letters, unread, seeking, times = { morning: "09:00", evening: "21:00" } }) {
   const badge = $("#unread");
   badge.textContent = unread ? String(unread) : "";
   badge.hidden = !unread;
   const box = $("#letter");
   box.replaceChildren();
-  if (!letters.length) {
+  if (!letters.length && !seeking) {
     // 아직 편지가 없으면 접힌 봉투
     const empty = el("article", null, "letter letter-empty");
     empty.innerHTML = `<svg class="envelope" viewBox="0 0 120 80" aria-hidden="true"><rect x="4" y="6" width="112" height="70" rx="6"/><path d="M6 10l54 38 54-38"/></svg>`;
@@ -1285,7 +1345,16 @@ function renderLetters({ letters, unread, act, times = { morning: "09:00", eveni
     $("#old-letters").hidden = true;
     return;
   }
-  const [latest, ...older] = letters;
+  // 펫이 찾으러 나가 있는 동안에는 쓰는 중인 편지를 맨 위에 두고, 전 편지는 "지난 편지"로 내린다.
+  const [latest, ...older] = seeking ? [null, ...letters] : letters;
+  renderOldLetters(older);
+  if (!latest) {
+    const writing = el("article", null, "letter letter-empty");
+    writing.innerHTML = `<svg class="envelope" viewBox="0 0 120 80" aria-hidden="true"><rect x="4" y="6" width="112" height="70" rx="6"/><path d="M6 10l54 38 54-38"/></svg>`;
+    writing.append(el("p", "펫이 편지를 쓰는 중이에요. 몇 분 걸릴 수 있어요.", "letter-plan"));
+    box.append(writing);
+    return;
+  }
   const card = el("article", null, `letter ${latest.read ? "" : "letter-new"}`);
   if (!latest.read) card.append(el("span", null, "seal"));
   const stamp = el("span", null, "stamp");
@@ -1297,12 +1366,12 @@ function renderLetters({ letters, unread, act, times = { morning: "09:00", eveni
   // 질문은 아직 답하지 않은 가장 최근 편지에만 단추를 단다.
   if (!latest.read || lastLetterId === null) renderLetterQuestion(latest, card);
   // 펫이 넣은 일정은 묻지 않고 한 것이라, 언제든 되돌릴 수 있다.
-  if (act && act.active && latest.plan_id === act.id && !latest.question) {
+  if (latest.undoable) {
     const row = el("div", null, "letter-actions");
     const undo = button("되돌리기", async () => {
       undo.disabled = true;
       try {
-        await api("/api/plan/undo", { plan_id: act.id });
+        await api("/api/plan/undo", { plan_id: latest.plan_id });
         await loadLetters();
       } catch (error) {
         undo.disabled = false;
@@ -1316,6 +1385,9 @@ function renderLetters({ letters, unread, act, times = { morning: "09:00", eveni
   card.append(el("p", `추신. ${latest.noticed}`, "letter-noticed"));
   card.append(el("p", `${josa(PETS[state.pet] ? PETS[state.pet].name : "펫", "이", "가")}`, "letter-sign"));
   box.append(card);
+}
+
+function renderOldLetters(older) {
   const old = $("#old-letters");
   old.hidden = !older.length;
   old.querySelector("ol").replaceChildren(...older.map((item) =>
@@ -1332,6 +1404,7 @@ async function loadLetters(fromTimer = false) {
   if (!latest || latest.id !== lastLetterId || !fromTimer) renderLetters(box);
   lastLetterId = latest ? latest.id : null;
   document.title = box.unread ? `(${box.unread}) 나를 비추는 가상 펫` : "나를 비추는 가상 펫";
+  return box;
 }
 
 function setupLetters() {
@@ -1358,7 +1431,7 @@ function setupLetters() {
       $("#letter .letter")?.classList.remove("letter-new");
     }).catch(() => {});
   });
-  loadLetters().catch(showError);
+  loadLetters().then((box) => { if (box.seeking) waitForPet(null); }).catch(showError);
   setInterval(() => loadLetters(true).catch(() => {}), 60_000);
 }
 

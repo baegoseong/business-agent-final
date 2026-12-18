@@ -95,7 +95,7 @@ class Notion:
         self._transport = transport or _urllib_transport
         self._background = background
         self._lock = threading.Lock()
-        self._cache: tuple[float, str, list] | None = None
+        self._cache: tuple[float, tuple, list] | None = None
         self._journal_props: dict | None = None
         self.status = {"schedule": None, "journal": None, "error": None, "written": 0}
 
@@ -124,7 +124,7 @@ class Notion:
         if not self.schedule_db:
             return []
         with self._lock:
-            if self._cache and self._cache[1] == today and time.time() - self._cache[0] < CACHE_SECONDS:
+            if self._cache and self._cache[1] == (today, days) and time.time() - self._cache[0] < CACHE_SECONDS:
                 return list(self._cache[2])
         end = (Date.fromisoformat(today) + timedelta(days=days)).isoformat()
         try:
@@ -156,7 +156,7 @@ class Notion:
             })
         items.sort(key=lambda r: r["date"])
         with self._lock:
-            self._cache = (time.time(), today, items)
+            self._cache = (time.time(), (today, days), items)
         self.status["schedule"] = "연결됨"
         if self.status.get("journal") != "실패":
             self.status["error"] = None

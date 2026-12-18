@@ -153,6 +153,12 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
             body.get("emotion"), body.get("action"), body.get("answer"), datetime.now(),
         )}
 
+    def post_joy(body):
+        return service.answer_joy(body.get("joy_id"), body.get("answer"), datetime.now())
+
+    def post_vow(body):
+        return service.answer_vow(body.get("vow_id"), body.get("answer"), datetime.now())
+
     def post_undo(body):
         return service.undo_plan(body.get("plan_id"), datetime.now())
 
@@ -177,6 +183,8 @@ def _make_handler(service: PetService, ai_enabled: bool, web_dir: str):
         "/api/checkin": post_checkin,
         "/api/letters/read": lambda body: service.read_letters(),
         "/api/plan/undo": post_undo,
+        "/api/answers/joy": post_joy,
+        "/api/answers/vow": post_vow,
         "/api/answers/result": post_result,
         "/api/answers/result-text": post_result_text,
         "/api/answers/action-text": post_action_text,

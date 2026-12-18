@@ -71,6 +71,7 @@ def open_prediction_target(records: list[dict], answers: list[dict], today: str)
 STEPS = [
     ("check", "확인하기", "해 보기로 한 실험"),
     ("predict", "예측하기", "앞둔 일의 반복"),
+    ("vow", "계획하기", "미뤄 둔 다짐"),
     ("ask_emotion", "되묻기", "적힌 기분"),
     ("recall", "기억하기", "좋았던 기억"),
     ("suggest", "먼저 해 보이기", "펫이 고른 해 볼 행동"),
@@ -214,6 +215,11 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
         ahead = foresee(target, records, answers)
         return True, ahead["insight"], {"target": target, "foresee": ahead}
 
+    if step == "vow":
+        if not (ctx.get("reading") or {}).get("vow"):
+            return False, "", {}
+        return True, "하려던 걸 아직 못 했네.", {}
+
     if step == "ask_emotion":
         if planned:
             return False, "곧 있을 일이구나.", {}
@@ -225,7 +231,7 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
 
     if step == "recall":
         heart = (ctx.get("reading") or {}).get("heart")
-        if heart not in COMFORT_HEARTS or emotion not in BAD_EMOTIONS:
+        if heart not in COMFORT_HEARTS or emotion not in BAD_EMOTIONS or _seeking(ctx):
             return False, "", {}
         memory = good_memory(records, record)
         if memory is None:
@@ -247,7 +253,7 @@ def _look(step: str, ctx: dict) -> tuple[bool, str, dict]:
             return False, "", {}
         # 실험은 한 번에 하나라, 기다리는 실험이 있으면 제안만 하고 [해 볼게]는 묻지 않는다.
         return True, pick_note(pick, emotion), {"pick": pick, "row": pick["row"], "emotion": emotion,
-                                                "light": bool(pending_trial(answers))}
+                                                "light": _seeking(ctx) or bool(pending_trial(answers))}
 
     if step == "ask_helps":
         if emotion not in BAD_EMOTIONS or _pick(ctx, record, emotion):
@@ -372,10 +378,19 @@ EXPLORE_WHY = {
 }
 
 
+def _seeking(ctx: dict) -> bool:
+    """펫이 이 일기에 맞는 새로운 것을 찾으러 가는가(찾으면 편지로 알린다)."""
+    return bool((ctx.get("reading") or {}).get("seek"))
+
+
 def _pick(ctx: dict, record: dict, emotion: str | None) -> dict | None:
     """이번 일기에서 펫이 고른 해 볼 행동. 지금 힘들게 한 행동은 고르지 않는다."""
     if emotion not in BAD_EMOTIONS:
         return None
+    if _seeking(ctx):  # 지난 결과와 견주지 않고 새로운 것을 찾으러 간다.
+        from .ideas import SEEK
+
+        return dict(SEEK)
     return choose(ctx["records"], ctx["answers"], emotion, situation=record.get("situation"),
                   time_slot=record.get("time_slot"), avoid=record.get("action"))
 
@@ -389,6 +404,11 @@ def pick_note(pick: dict, emotion: str) -> str:
     """② 거울에 비친 나: 펫이 고른 근거."""
     action, row = talk(pick["action"]), pick["row"]
     source = pick["source"]
+    if source == "seek":
+        return f"{FELT[emotion]}던 날이라 안 해 본 게 당겨."
+    if source == "new":
+        kind = f" {pick['mood']} 게" if pick.get("mood") else " 안 해 본 게"
+        return f"{FELT[emotion]}던 날이라{kind} 당겼어."
     if source == "same" and row["conclusion"]:
         return f"{when(emotion)} {josa(action, '은', '는')} {row['good'] + row['bad']}번 중 {row['good']}번 도움이 됐어."
     if source == "same":
@@ -406,6 +426,12 @@ def pick_plan(pick: dict, emotion: str, *, light: bool = False) -> str:
     """③ 펫이 정한 것: 고른 행동과 그 까닭. 내가 정한 것처럼 말한다."""
     action = talk(pick["action"])
     source, row = pick["source"], pick["row"]
+    if source == "seek":
+        return "새로운 걸 찾는 중이야. 찾으면 바로 편지 쓸게."
+    if source == "new":
+        if light:
+            return f"{josa(action, '은', '는')} 다음 차례로 적어 뒀어. 지난번 실험 결과부터 들을래."
+        return f"이번엔 {action}. 한 번도 안 해 본 거야."
     if source == "same" and row["conclusion"]:
         because = f"{row['good'] + row['bad']}번 중 {row['good']}번 나아졌거든."
     elif source == "same" and row["good"] == 1:
@@ -428,6 +454,7 @@ def pick_plan(pick: dict, emotion: str, *, light: bool = False) -> str:
 THEN = {
     "recall": "그래서 좋았던 날을 먼저 떠올려 보기로 했어.",
     "predict": "그래서 이번에도 그럴지 물어보기로 했어.",
+    "vow": "그래서 작게 잘라 보기로 했어.",
     "ask_emotion": "그래서 기분을 물어보기로 했어.",
     "ask_helps": "그래서 물어보기로 했어.",
     "follow": "그래서 나도 따라 해 보기로 했어.",
@@ -447,6 +474,8 @@ def _then(step: str, data: dict) -> str:
         return "그래서 노트에 적었어." if data.get("resolved") else "그래서 어땠는지 물어보기로 했어."
     if step in ("suggest", "recall") and data.get("pick"):
         pick = data["pick"]
+        if pick["source"] == "seek":
+            return "그래서 새로운 걸 찾아보기로 했어."
         lead = THEN["recall"].removesuffix(".") + ", " if step == "recall" else "그래서 "
         if pick["count"] == 1:
             return f"{lead}{josa(talk(pick['action']), '을', '를')} 골랐어."
@@ -492,6 +521,7 @@ def _plan(step: str, data: dict) -> str:
         return "나 여기 앉아서 기다릴게." if days == 0 else "그동안 어땠는지 들려줄래?"
     return {
         "predict": "이번에도 그럴지 궁금해.",  # foresee가 있으면 _plan 위에서 정한다.
+        "vow": "미뤄 둔 게 보여서 작게 자르는 중이야. 다 자르면 편지 쓸게.",
         "ask_emotion": "그때 기분이 어땠는지 알고 싶어.",
         "follow": "자주 하던 거, 나도 따라 해 볼게.",
         "remember": "좋았던 이유, 노트에 적어 둘게.",
@@ -549,6 +579,7 @@ def open_candidates(records: list[dict], answers: list[dict], today: str, time_s
 # 거울에 비친 나: 큰 제목("어떤 때" / "~하는 나")과 말풍선(나의 속말)
 WOULD = {"피곤": "지쳐 버릴까", "불안": "불안해질까", "우울": "우울해질까", "짜증": "짜증 날까"}
 WORN = {"피곤": "지쳐 버려…", "불안": "불안해져…", "우울": "우울해져…", "짜증": "짜증이 나…"}
+VOW_SPEECH = "나 가위 들고 왔어."
 INNER_TRY = {
     "폰 보기": "잠깐 폰 보면서 머리 식힐까?",
     "눕기·자기": "잠깐 누워서 쉬어 볼까?",
@@ -587,11 +618,15 @@ def _mirror(step: str, data: dict, record: dict | None, time_slot: str | None) -
         if ahead["mood"] == "good":
             return when_, f"{josa(talk(action), '을', '를')} 하고 나면 괜찮아져", "이번에도 괜찮겠지?"
         return when_, f"늘 {josa(talk(action), '을', '를')} 하게 돼", "이번에도 그러겠지?"
+    if step == "vow":
+        return "하려고 했는데", "아직 시작을 못 했어", VOW_SPEECH
     if step == "ask_emotion":
         return "그날은", "기분이 어땠는지 안 적었네", "그때 기분이 어땠더라?"
     if step == "suggest":
         row, feel = data["row"], data["emotion"]
         better = "좀 나아지더라" if row["good"] or data["pick"]["source"] == "other" else "나아질지 알아볼래"
+        if data["pick"]["source"] == "seek":
+            return when(feel), "안 해 본 걸 해 보고 싶어", data["pick"]["say"]
         doing = DO_IF.get(row["action"], f"{talk(row['action'])} 하면")
         return when(feel), f"{doing} {better}", INNER_TRY.get(row["action"], "그거 또 해 볼까?")
     if step == "ask_helps":
@@ -672,6 +707,10 @@ def judge(records: list[dict], answers: list[dict], *, trigger: str, new_record:
         if reading.get("title"):
             when_, me = reading["title"]["when"], reading["title"]["me"]
         inner = reading.get("inner") or inner
+    if step == "suggest" and data["pick"]["source"] == "seek":
+        inner = data["pick"]["say"]
+    if step == "vow":
+        inner = VOW_SPEECH
     decision["mirror"] = {"when": when_, "me": me}
     decision["heart"] = (reading or {}).get("heart")
     reaction["speech"] = inner  # 말풍선은 펫이 비춘 나의 속말

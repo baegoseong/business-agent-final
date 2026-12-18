@@ -91,11 +91,30 @@ def results_of_trials(answers: list[dict]) -> list[dict]:
     return found
 
 
-def pending_trial(answers: list[dict]) -> dict | None:
-    """[해 볼게]라고 하고 아직 결과가 없는 실험. 한 번에 하나다."""
+def _open_trials(answers: list[dict]) -> list[dict]:
     closed = {a.get("trial_id") for a in answers if a.get("kind") == "result"}
-    waiting = [t for t in trials(answers) if t.get("answer") == TRY and t["id"] not in closed]
+    return [t for t in trials(answers) if t.get("answer") == TRY and t["id"] not in closed]
+
+
+def pending_trial(answers: list[dict]) -> dict | None:
+    """내가 [해 볼게]라고 하고 아직 결과가 없는 실험. 한 번에 하나다."""
+    waiting = [t for t in _open_trials(answers) if t.get("by") != "pet"]
     return waiting[-1] if waiting else None
+
+
+def pet_trial(answers: list[dict]) -> dict | None:
+    """펫이 앞둔 일 때문에 일정에 넣고 결과를 기다리는 실험. 내가 고른 것과 따로 기다린다."""
+    waiting = [t for t in _open_trials(answers) if t.get("by") == "pet"]
+    return waiting[-1] if waiting else None
+
+
+def _did(trial: dict, record: dict) -> bool:
+    """그 장면이 해 보기로 한 바로 그 행동인가. 목록에 없는 행동은 이름으로 견준다."""
+    if trial["action"] in ACTIONS:
+        return record.get("action") == trial["action"]
+    from .ideas import same
+
+    return record.get("action") == trial["action"] or bool(record.get("what") and same(record["what"], trial["action"]))
 
 
 def resolve_with_records(trial: dict | None, records: list[dict]) -> dict | None:
@@ -103,7 +122,7 @@ def resolve_with_records(trial: dict | None, records: list[dict]) -> dict | None
     if trial is None:
         return None
     for record in sorted(records, key=lambda r: r.get("seq", 0)):
-        if (not record.get("planned") and record.get("action") == trial["action"]
+        if (not record.get("planned") and _did(trial, record)
                 and record.get("seq", 0) > trial.get("after_seq", 0) and _outcome(record.get("emotion"))):
             return record
     return None
@@ -183,7 +202,7 @@ def summary(row: dict) -> str:
 def notebook_view(records: list[dict], answers: list[dict]) -> dict:
     """기록 화면의 실험 노트."""
     book = notebook(records, answers)
-    pending = pending_trial(answers)
+    pending = pending_trial(answers) or pet_trial(answers)
     emotions = []
     for emotion in BAD_EMOTIONS:
         rows = book[emotion]

@@ -92,6 +92,9 @@ def build_record(fields: dict, diary: str) -> dict:
     line = clean_line(fields.get("line"))
     if line:
         record["line"] = line
+    what = fields.get("what")
+    if isinstance(what, str) and 0 < len(what) <= LINE_MAX:
+        record["what"] = what  # 목록에 없는 행동의 이름(찜질방 가기 등)
     quote = clean_quote(fields.get("quote"), diary)
     if quote:
         record["quote"] = quote

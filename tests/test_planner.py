@@ -179,11 +179,19 @@ class PlannerTest(unittest.TestCase):
         self.assertTrue(start.startswith("2026-12-20"))
         self.assertEqual([h["change"] for h in service.store.plans[-1]["history"]], ["set", "move", "swap"])
 
-    def test_does_not_ask_before_the_time(self):
+    def test_my_experiment_waits_separately(self):
         service = self.pet()
         service.check_in("morning", MORNING)
-        self.assertNotEqual(service.open_app(MORNING)["reaction"]["choice"], "확인하기")
-        self.assertEqual(service.open_app(NIGHT)["reaction"]["choice"], "확인하기")
+        mine = service.answer_trial("짜증", "찜질방 가기", "해 볼게", MORNING)  # 펫의 일정이 있어도 고를 수 있다.
+        self.assertNotEqual(mine["id"], service._active_plan()["trial_id"])
+        self.answer(service, "나아졌어", NIGHT)
+        service.answer_result(mine["id"], "나아졌어", NIGHT)
+
+    def test_asks_only_in_the_letter(self):
+        service = self.pet()
+        service.check_in("morning", MORNING)
+        for now in (MORNING, NIGHT):
+            self.assertNotEqual(service.open_app(now)["reaction"]["choice"], "확인하기")
 
     def test_stops_when_no_time_is_left(self):
         self.board.pages[self.exam]["properties"]["날짜"]["date"]["start"] = "2026-12-19"

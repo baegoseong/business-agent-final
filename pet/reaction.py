@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .experiment import RESULT_ANSWERS, TRIAL_ANSWERS, TRIABLE, pending_trial, suggestion
-from .judgement import foresee, josa, open_prediction_target, prediction_target, talk, when as feeling_when
+from .judgement import VOW_SPEECH, foresee, josa, open_prediction_target, prediction_target, talk, when as feeling_when
 from .patterns import find_patterns, latest_good_and_bad, pattern_of
 from .records import pose_of
 
@@ -127,6 +127,9 @@ def build_reaction(choice: str, records: list[dict], answers: list[dict], *, tri
             choice, pose_of(action), target["pattern"]["top_emotion"], text,
             question=question, evidence_ids=target["pattern"]["record_ids"],
         )
+
+    if choice == "계획하기":  # 기분을 묻지 않고 계획부터 세운다.
+        return _reaction(choice, "기본", new_emotion, VOW_SPEECH)
 
     if choice == "되묻기":
         record = _need(new_record, choice)

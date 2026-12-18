@@ -96,7 +96,7 @@ class OpenRouterRequestTest(unittest.TestCase):
         self.assertIn("도서관에서 과제를 했다",
                       json.dumps(payload["messages"], ensure_ascii=False))
         self.assertNotIn(KEY.encode(), body)
-        self.assertEqual(timeout, 20)
+        self.assertEqual(timeout, 60)
 
     def broken(self):
         return {

@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 KINDS = ("records", "answers", "decisions")
-OPTIONAL_KINDS = ("letters", "plans")  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
+OPTIONAL_KINDS = ("letters", "plans", "joys", "vows")  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
 
 
 class StoreError(Exception):
@@ -154,6 +154,32 @@ class Store:
         with self._lock:
             number = len(self._data["plans"]) + 1
             return self._append("plans", {**plan, "id": f"p{number}"})
+
+    @property
+    def joys(self) -> list[dict]:
+        """좋아서 또 하려고 일정에 넣은 것."""
+        return self._copy("joys")
+
+    def add_joy(self, joy: dict) -> dict:
+        with self._lock:
+            number = len(self._data["joys"]) + 1
+            return self._append("joys", {**joy, "id": f"j{number}"})
+
+    def update_joy(self, joy_id: str, **changes) -> dict:
+        return self._update("joys", joy_id, changes)
+
+    @property
+    def vows(self) -> list[dict]:
+        """미루지 않으려고 펫이 잘게 자른 다짐."""
+        return self._copy("vows")
+
+    def add_vow(self, vow: dict) -> dict:
+        with self._lock:
+            number = len(self._data["vows"]) + 1
+            return self._append("vows", {**vow, "id": f"v{number}"})
+
+    def update_vow(self, vow_id: str, **changes) -> dict:
+        return self._update("vows", vow_id, changes)
 
     def _update(self, kind: str, item_id: str, changes: dict) -> dict:
         with self._lock:

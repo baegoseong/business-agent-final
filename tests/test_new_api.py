@@ -21,6 +21,11 @@ SECRET = "zq7fk9-비밀일기"
 SAVED_KEYS = {"saved", "record", "records", "candidates", "decision", "reaction", "evidence"}
 
 
+def reading_calls(transport) -> int:
+    """일기를 읽는 호출만 센다(새 아이디어를 떠올리는 호출은 온도가 0이 아니다)."""
+    return sum(not json.loads(body)["temperature"] for _, _, body in transport.requests)
+
+
 class ApiCase(ServerCase):
     """저장 파일 경로를 기억하고, 가짜 전송의 종류를 바꿀 수 있는 ServerCase."""
 
@@ -63,7 +68,7 @@ class DiariesApiTest(ApiCase):
         self.assertEqual(result["record"]["date"], "2026-11-20")
         self.assertEqual(result["record"]["diary"], DIARY)
         self.assertEqual(result["record"]["situation"], "과제")
-        self.assertEqual(len(self.transport.requests), 1)
+        self.assertEqual(reading_calls(self.transport), 1)
 
     def test_null_date_is_today(self):
         before = datetime.date.today().isoformat()
@@ -86,7 +91,7 @@ class DiariesApiFailingTest(ApiCase):
                 contextlib.redirect_stdout(io.StringIO()):
             result = self.tell()
         self.assertEqual(result, {"saved": False, "reason": "failed"})
-        self.assertEqual(len(self.transport.requests), 2)
+        self.assertEqual(reading_calls(self.transport), 2)
         self.assert_nothing_saved()
 
 

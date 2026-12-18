@@ -63,6 +63,8 @@ class ServerCase(unittest.TestCase):
             self.server.shutdown()
             self.server.server_close()
             thread.join(timeout=5)
+            if service._seeker:
+                service._seeker.join(timeout=5)
 
         self.addCleanup(stop)
 
