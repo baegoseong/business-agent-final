@@ -66,7 +66,11 @@ const state = {
   playing: false,
   said: null,    // 질문에 답한 뒤 말풍선
   planNote: null, // 질문에 답한 뒤 펫이 새로 정한 것
+  act: null,     // 앞둔 일을 위해 펫이 스스로 한 일(일정에 넣기, 옮기기, 바꾸기)
 };
+
+// 방금 쓴 일기나 장면을 보는 동안에는 나를 비추고, 그 밖에는 펫이 한 일을 먼저 보여 준다.
+const actNow = () => (state.act && !state.fresh && state.view === null && !state.playing ? state.act : null);
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -89,7 +93,7 @@ async function api(path, body) {
   const response = await fetch(path, init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "요청에 실패했어요.");
-  if (body !== undefined && /\/api\/(answers|diaries|checkin)/.test(path)) setTimeout(refreshRail, 0);
+  if (body !== undefined && /\/api\/(answers|diaries|checkin|plan|records\/delete)/.test(path)) setTimeout(refreshRail, 0);
   return data;
 }
 
@@ -398,6 +402,7 @@ function renderMirror() {
     void stage.offsetWidth; // 애니메이션을 처음부터 다시 돌린다.
     stage.classList.add("appear");
   }
+  if (actNow()) speech = state.said || state.act.speech;
   // 말풍선이 그림 위쪽에 놓이는 폭에서도 같은 하늘색 안에 있게 한다.
   stage.parentElement.style.background = SKY[expression] || SKY["기본"];
   $("#bubble").textContent = speech;
@@ -502,13 +507,19 @@ function reactionLine(reaction) {
 function renderHeadline() {
   const { scenes, result, view, playing } = state;
   const basis = (result && result.record) || scenes[mainIndex(scenes)];
-  const ready = Boolean(result && basis) && !playing;
+  const act = actNow();
+  const ready = Boolean((result && basis) || act) && !playing;
   const big = ready && view === null;
   $("#headline").hidden = !(playing || ready);
   $("#following").hidden = !playing;
   $("#to-reaction").hidden = !(ready && view !== null);
   $("#reaction").hidden = !big;
   if (!big) return;
+  if (act) {
+    $("#reaction-when").textContent = act.when;
+    $("#reaction-what").textContent = act.title;
+    return;
+  }
   // 펫은 나를 비춘다: "어떤 때" / "~하는 나"
   const { mirror } = result.decision;
   $("#reaction-when").textContent = mirror ? mirror.when : whenLine(result.reaction, basis);
@@ -528,6 +539,7 @@ function renderRoomView() {
   if (result) {
     renderFlow(basis || scenes[mainIndex(scenes)], result.decision);
     renderThinking(result.decision);
+    renderAct();
   }
   $("#evidence").hidden = playing;
 }
@@ -564,6 +576,22 @@ function renderFlow(basis, decision) {
   $("#flow-insight").textContent = decision.insight;
   $("#flow-plan-title").textContent = decision.choice === "예측하기" ? "이번엔 어떻게 할까?" : "펫이 정한 것";
   $("#flow-plan").textContent = state.planNote || decision.plan;
+}
+
+// 펫이 한 일이 있으면 같은 자리의 내용만 바꾼다: 정한 것, 질문, 속마음.
+function renderAct() {
+  const act = actNow();
+  // 어땠는지는 편지 한 곳에서만 묻는다.
+  $("#question").hidden = Boolean(act);
+  $("#flow-insight").parentElement.hidden = Boolean(act);
+  if (!act) return;
+  $("#flow-write").hidden = true;
+  if (!state.planNote) $("#flow-plan").textContent = act.line;
+  const list = $("#think-steps");
+  list.replaceChildren(el("li", `본 것: ${act.saw}`));
+  act.compared.forEach((item) => {
+    list.append(el("li", `${item.picked ? "고름" : "버림"}: ${item.name}. ${item.why}`, item.picked ? "then" : null));
+  });
 }
 
 // 접어 둔 칸: 펫의 속마음. 이번 일기와 상관있는 생각만 차례로, 마지막에 그래서 정한 것.
@@ -829,6 +857,11 @@ function renderQuestion(question, box = $("#question"), followup = false) {
   if (question.kind === "result") {
     const showResult = (result) => {
       box.replaceChildren();
+      if (result.change) {
+        plan(result.change.text);
+        say(result.change.speech);
+        return;
+      }
       if (result.outcome === "none") {
         plan("이번엔 못 해 봤어. 다음엔 해 볼 수 있겠지.");
         say("못 했구나. 나도 오늘은 그냥 쉬었어.");
@@ -1156,7 +1189,9 @@ async function refreshRail() {
       item.append(el("span", name, "stat-name"), value);
       rail.append(item);
     };
-    stat("기다리는 실험", el("span", book.pending ? `${FEEL_WHEN[book.pending.emotion]} ${talk(book.pending.action)}` : "없어요", "stat-value"));
+    state.act = box.act;
+    renderRoomView();
+    stat("기다리는 실험", el("span", box.act && box.act.waiting ? box.act.waiting : book.pending ? `${FEEL_WHEN[book.pending.emotion]} ${talk(book.pending.action)}` : "없어요", "stat-value"));
     const known = book.emotions.flatMap((e) => e.known.filter((r) => r.conclusion === "도움이 됐다").map((r) => `${FEEL_WHEN[e.emotion]} ${talk(r.action)}`));
     stat("알아낸 것", el("span", known.length ? known[0] : "아직 없어요", "stat-value"));
     const now = new Date().toTimeString().slice(0, 5);
@@ -1177,7 +1212,7 @@ async function refreshRail() {
 }
 
 // ── 펫의 편지: 아침·저녁에 펫이 스스로 기록을 살펴보고 남긴 편지 ──────────────
-const SLOT_TIME = { morning: "아침", evening: "저녁" };
+const SLOT_TIME = { morning: "아침", evening: "저녁", now: "방금 쓴" };
 let lastLetterId = null;
 
 // 편지 안의 답과 단추는 추신과 서명 위에 둔다.
@@ -1218,6 +1253,11 @@ function renderLetterQuestion(letter, box) {
   } else if (q.kind === "result") {
     q.options.forEach((answer) => button(answer, async () => {
       const result = await api("/api/answers/result", { trial_id: q.trial_id, answer });
+      $("#question").replaceChildren(); // 같은 질문이 본문에 남지 않게 한다.
+      if (result.change) {
+        await loadLetters();
+        return;
+      }
       const name = talk(result.action);
       let text = result.outcome === "good" ? "해 보니 조금 나아졌어." : result.outcome === "bad" ? "해 봤는데 그대로였어." : "이번엔 못 해 봤어. 다음엔 해 볼 수 있겠지.";
       if (result.conclusion === "도움이 됐다") text += ` 이제 알겠어. ${FEEL_WHEN[result.emotion]} ${josa(name, "이", "가")} 도움이 돼.`;
@@ -1230,7 +1270,7 @@ function renderLetterQuestion(letter, box) {
   letterInsert(box, row);
 }
 
-function renderLetters({ letters, unread, times = { morning: "09:00", evening: "21:00" } }) {
+function renderLetters({ letters, unread, act, times = { morning: "09:00", evening: "21:00" } }) {
   const badge = $("#unread");
   badge.textContent = unread ? String(unread) : "";
   badge.hidden = !unread;
@@ -1256,6 +1296,23 @@ function renderLetters({ letters, unread, times = { morning: "09:00", evening: "
   card.append(el("p", latest.plan, "letter-plan"));
   // 질문은 아직 답하지 않은 가장 최근 편지에만 단추를 단다.
   if (!latest.read || lastLetterId === null) renderLetterQuestion(latest, card);
+  // 펫이 넣은 일정은 묻지 않고 한 것이라, 언제든 되돌릴 수 있다.
+  if (act && act.active && latest.plan_id === act.id && !latest.question) {
+    const row = el("div", null, "letter-actions");
+    const undo = button("되돌리기", async () => {
+      undo.disabled = true;
+      try {
+        await api("/api/plan/undo", { plan_id: act.id });
+        await loadLetters();
+      } catch (error) {
+        undo.disabled = false;
+        showError(error);
+      }
+    });
+    undo.className = "btn";
+    row.append(undo);
+    card.append(row);
+  }
   card.append(el("p", `추신. ${latest.noticed}`, "letter-noticed"));
   card.append(el("p", `${josa(PETS[state.pet] ? PETS[state.pet].name : "펫", "이", "가")}`, "letter-sign"));
   box.append(card);

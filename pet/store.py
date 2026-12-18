@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 KINDS = ("records", "answers", "decisions")
-OPTIONAL_KINDS = ("letters",)  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
+OPTIONAL_KINDS = ("letters", "plans")  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
 
 
 class StoreError(Exception):
@@ -144,6 +144,32 @@ class Store:
         with self._lock:
             number = len(self._data["letters"]) + 1
             return self._append("letters", {**letter, "id": f"l{number}"})
+
+    @property
+    def plans(self) -> list[dict]:
+        """펫이 앞둔 일을 위해 일정에 넣은 것."""
+        return self._copy("plans")
+
+    def add_plan(self, plan: dict) -> dict:
+        with self._lock:
+            number = len(self._data["plans"]) + 1
+            return self._append("plans", {**plan, "id": f"p{number}"})
+
+    def _update(self, kind: str, item_id: str, changes: dict) -> dict:
+        with self._lock:
+            items = copy.deepcopy(self._data[kind])
+            for item in items:
+                if item["id"] == item_id:
+                    item.update(copy.deepcopy(changes))
+                    self._commit({**self._data, kind: items})
+                    return copy.deepcopy(item)
+            raise KeyError(item_id)
+
+    def update_plan(self, plan_id: str, **changes) -> dict:
+        return self._update("plans", plan_id, changes)
+
+    def update_letter(self, letter_id: str, **changes) -> dict:
+        return self._update("letters", letter_id, changes)
 
     def mark_letters_read(self) -> None:
         with self._lock:

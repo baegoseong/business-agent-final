@@ -1,6 +1,7 @@
 """노션 연결: 펫이 내 노션의 일정을 읽고, 자기가 판단한 것을 일지 DB에 한 줄씩 쓴다.
 
 - 노션이 공식으로 열어 둔 API를 Python 기본 기능(urllib)으로 부른다. 설치할 것은 없다.
+- 앞둔 일을 위해 펫이 고른 행동을 일정 DB에 넣고, 옮기고, 뺀다. 펫이 넣은 줄만 고친다(id를 저장해 둔다).
 - 일기 원문은 보내지 않는다. 일지에는 펫이 본 것, 알아챈 것, 정한 것, 계획만 쓴다.
 - 키가 없거나 연결이 실패해도 앱은 그대로 돈다. 실패는 상태에만 적는다.
 - DB의 칸 이름은 조금 달라도 된다. 칸의 종류(제목, 날짜, 선택)로 찾는다.
@@ -21,6 +22,7 @@ API = "https://api.notion.com/v1"
 VERSION = "2022-06-28"
 TIMEOUT = 10
 CACHE_SECONDS = 300
+PET_MARK = "(펫이 넣음)"  # 펫이 넣은 일정의 이름 끝에 붙는다. 내 일정과 헷갈리지 않게 한다.
 TEXT_MAX = 1900  # 노션 글 칸 하나의 한도(2000자)보다 조금 짧게
 
 # 일정 DB의 "종류"나 이름에 들어 있는 말 → 펫이 쓰는 상황
@@ -34,7 +36,8 @@ SITUATION_WORDS = [
 
 # 일지 DB에 쓰는 칸. 노션 DB에 없는 칸은 건너뛴다.
 JOURNAL_TEXT = {"본 것": "saw", "알아챈 것": "noticed", "정한 것": "then", "펫의 계획": "plan", "기다리는 것": "waiting"}
-TRIGGER_NAMES = {"morning": "아침 체크인", "evening": "저녁 체크인", "open": "앱을 열었을 때", "tell": "일기를 읽고"}
+TRIGGER_NAMES = {"morning": "아침 체크인", "evening": "저녁 체크인", "open": "앱을 열었을 때", "tell": "일기를 읽고",
+                 "answer": "내 답을 듣고"}
 
 
 class NotionError(Exception):
@@ -75,6 +78,12 @@ def _of_type(properties: dict, kind: str) -> list[tuple[str, dict]]:
 
 def _text(value: str) -> list:
     return [{"type": "text", "text": {"content": value[:TEXT_MAX]}}]
+
+
+def _with_zone(at: str) -> str:
+    """시각에 시간대를 붙인다. 없으면 노션이 세계 표준시로 읽어 9시간 어긋난다."""
+    zone = time.strftime("%z")
+    return f"{at}{zone[:3]}:{zone[3:]}" if zone else at
 
 
 class Notion:
@@ -130,15 +139,20 @@ class Notion:
             dates = _of_type(props, "date")
             if not titles or not dates or not dates[0][1].get("date"):
                 continue
-            day = (dates[0][1]["date"].get("start") or "")[:10]
+            start = dates[0][1]["date"].get("start") or ""
+            day = start[:10]
             if not (today <= day <= end):
                 continue
             name = _plain(titles[0][1].get("title")).strip() or "일정"
+            if name.endswith(PET_MARK):  # 펫이 넣은 것은 앞둔 일이 아니다.
+                continue
             kinds = [(p.get("select") or {}).get("name", "") for _, p in _of_type(props, "select")]
             items.append({
                 "id": f"notion-{page.get('id', '').replace('-', '')}",
                 "date": day, "name": name[:20], "situation": situation_of(*kinds, name),
                 "planned": True, "source": "notion", "action": None, "emotion": None,
+                "time": start[11:16] or None,
+                "end_time": (dates[0][1]["date"].get("end") or "")[11:16] or None,
             })
         items.sort(key=lambda r: r["date"])
         with self._lock:
@@ -147,6 +161,54 @@ class Notion:
         if self.status.get("journal") != "실패":
             self.status["error"] = None
         return list(items)
+
+    # ── 펫 → 노션: 펫이 넣은 일정 ──────────────────────────────
+    # 실패하면 NotionError를 낸다. 넣지 못했는데 넣었다고 말하지 않기 위해서다.
+    def _change(self, method: str, path: str, payload: dict | None = None) -> dict:
+        try:
+            answer = self._call(method, path, payload)
+        except NotionError as error:
+            self._fail("schedule", error)
+            raise
+        with self._lock:
+            self._cache = None
+        return answer
+
+    def _entry_props(self, name: str | None, date: str, start: str, end: str) -> dict:
+        schema = self._change("GET", f"databases/{self.schedule_db}").get("properties", {})
+        titles, dates = _of_type(schema, "title"), _of_type(schema, "date")
+        if not titles or not dates:
+            raise NotionError("일정 DB에 이름 칸과 날짜 칸이 있어야 해요.")
+        props = {dates[0][0]: {"date": {"start": _with_zone(f"{date}T{start}:00"),
+                                        "end": _with_zone(f"{date}T{end}:00")}}}
+        if name is not None:
+            props[titles[0][0]] = {"title": _text(f"{name} {PET_MARK}")}
+        return props
+
+    def add_entry(self, name: str, date: str, start: str, end: str) -> str:
+        """일정 DB에 한 줄을 넣고 그 줄의 id를 돌려준다."""
+        page = self._change("POST", "pages", {"parent": {"database_id": self.schedule_db},
+                                              "properties": self._entry_props(name, date, start, end)})
+        if not page.get("id"):
+            raise NotionError("노션이 넣은 일정을 알려 주지 않았어요.")
+        return page["id"]
+
+    def move_entry(self, page_id: str, date: str, start: str, end: str, name: str | None = None) -> None:
+        self._change("PATCH", f"pages/{page_id}", {"properties": self._entry_props(name, date, start, end)})
+
+    def remove_entry(self, page_id: str) -> None:
+        """휴지통으로 보낸다. 노션에서 되살릴 수 있다."""
+        self._change("PATCH", f"pages/{page_id}", {"archived": True})
+
+    def read_entry(self, page_id: str) -> dict | None:
+        """펫이 넣은 줄의 지금 날짜와 시각. 내가 지웠으면 None."""
+        page = self._change("GET", f"pages/{page_id}")
+        if page.get("archived") or page.get("in_trash"):
+            return None
+        dates = _of_type(page.get("properties", {}), "date")
+        value = (dates[0][1].get("date") if dates else None) or {}
+        start, end = value.get("start") or "", value.get("end") or ""
+        return {"date": start[:10] or None, "start": start[11:16] or None, "end": end[11:16] or None}
 
     # ── 펫 → 노션: 펫의 일지 ─────────────────────────────────
     def _journal_schema(self) -> dict:
@@ -164,9 +226,7 @@ class Notion:
             props[title[0][0]] = {"title": _text(heading)}
         at = decision.get("at") or ""
         if len(at) >= 19:
-            # 시각에 시간대를 붙인다. 없으면 노션이 세계 표준시로 읽어 9시간 어긋난다.
-            zone = time.strftime("%z")
-            at = f"{at[:19]}{zone[:3]}:{zone[3:]}" if zone else at[:19]
+            at = _with_zone(at[:19])
         else:
             at = at[:10]
         for name, prop in _of_type(schema, "date")[:1]:

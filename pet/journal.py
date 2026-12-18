@@ -49,6 +49,8 @@ def _decision_row(item: dict) -> dict:
 def _answer_row(item: dict, trials: dict) -> dict | None:
     kind = item.get("kind")
     when = FEEL_WHEN.get(item.get("emotion"), "")
+    if kind == "trial" and item.get("by") == "pet":
+        return None  # 펫이 스스로 시작한 것은 펫의 판단 줄에 이미 있다.
     if kind == "trial" and item.get("answer") == TRY:
         return {"at": item.get("at"), "who": "me", "saw": "내 답: 해 볼게",
                 "decided": f"{when} {talk(item['action'])} 실험을 시작하기로 했어.".strip(),
@@ -59,6 +61,10 @@ def _answer_row(item: dict, trials: dict) -> dict | None:
                 "decided": f"{when} {josa(talk(item['action']), '은', '는')} 이번엔 빼기로 했어.".strip(),
                 "did": f"다음 후보로 {josa(talk(nxt), '을', '를')} 골랐어." if nxt else "고를 후보가 더 없어.",
                 "waiting": None}
+    if kind == "result" and item.get("outcome") == "undone":
+        action = talk(trials.get(item.get("trial_id"), {}).get("action", "기타"))
+        return {"at": item.get("at"), "who": "me", "saw": "내가 일정에서 뺐어",
+                "decided": f"{josa(action, '은', '는')} 결과로 세지 않기로 했어.", "did": "", "waiting": None}
     if kind == "result":
         trial = trials.get(item.get("trial_id"), {})
         said = RESULT_WORDS.get(item.get("outcome"), "")
