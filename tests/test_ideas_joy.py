@@ -132,9 +132,10 @@ class NewIdeaTest(Base):
         self.assertEqual(ideas.sanitize_ideas({"ideas": [], "again": "엘피바 가기"})["again"]["name"], "엘피바 가기")
 
     def test_drops_unsafe_plain_and_repeated(self):
-        raw = [idea("소주 마시기"), idea("한강 산책하기"), idea("사표 쓰기"), idea("새벽 드라이브"), idea("찜질방 가기"),
+        raw = [idea("담배 사기"), idea("한강 산책하기"), idea("사표 쓰기"), idea("새벽 드라이브"), idea("찜질방 가기"),
                idea("찜질방"), idea("이 이름은 열두 글자가 훌쩍 넘어요"), "찜질방", {"name": None}]
         self.assertEqual([i["name"] for i in ideas.sanitize_ideas({"ideas": raw})["ideas"]], ["찜질방 가기"])
+        self.assertEqual(ideas.sanitize_ideas({"ideas": [idea("미술관 가기")]})["ideas"][0]["name"], "미술관 가기")
 
     def test_no_light_ideas_for_a_heavy_diary(self):
         service = self.pet("우울", {"ideas": [SAUNA]})
