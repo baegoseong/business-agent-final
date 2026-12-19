@@ -357,7 +357,7 @@ function renderPage(record) {
   if (!empty) {
     addProp(props, "날짜", $("#when").textContent);
     // 계획하는 일기에서는 안 적힌 기분을 굳이 보여 주지 않는다.
-    const planning = state.result && state.result.reaction.choice === "계획하기";
+    const planning = record.planning || (state.result && state.result.reaction.choice === "계획하기");
     if (record.emotion || !planning) addProp(props, "기분", record.emotion ? tag(record.emotion, MOOD_CLASS[record.emotion]) : el("span", "아직 몰라요", "dim"));
     addProp(props, "상황", tag(record.planned ? `${record.situation}, 앞둔 일` : record.situation));
     const did = { 기타: "그 밖의 일", undefined: "없음", null: "없음" }[record.action] || record.action;

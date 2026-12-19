@@ -1192,7 +1192,12 @@ class PetService:
 
     def history(self) -> list[dict]:
         """저장한 장면 전부. 화면이 지난 모습을 다시 그리는 데 쓴다."""
-        return self.store.records
+        return [{**r, "planning": True} if self._is_planning(r) else r for r in self.store.records]
+
+    def _is_planning(self, record: dict) -> bool:
+        """기분 대신 계획을 세운 일기인가. 저장할 때와 같은 조건으로 본다."""
+        diary = record.get("diary") or ""
+        return self._can_write() and vows.put_off(diary) and not idea_box.heavy(diary)
 
     def known_patterns(self) -> list[dict]:
         records = self.store.records

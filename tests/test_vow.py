@@ -163,6 +163,13 @@ class PlanningDiaryTest(Base):
         _, letter = self.write(service, DIARY)
         self.assertEqual(letter["plan"], "드럼 배우기는 잘라서 줄 세워 뒀어. 지금은 주짓수 배우기 차례야.")
 
+    def test_past_records_remember_it_was_planning(self):
+        """화면을 새로고침해도 계획하는 일기에는 기분 칸이 나오지 않게 한다."""
+        service, _, _ = self.decision(DIARY)
+        self.write(service, "오늘은 과제를 해야 해서 도서관에 갔다")
+        self.assertEqual([r.get("planning", False) for r in service.history()], [True, False])
+        self.assertFalse(any("planning" in r for r in service.store.records))  # 저장한 기록은 그대로다.
+
     def test_what_counts_as_put_off(self):
         for text in ("운동하기로 했는데 또 못 했다", "방 정리를 계속 미뤘다", "올해는 꼭 책을 읽고 싶었다", "드럼을 배우고 싶다"):
             self.assertTrue(vow.put_off(text), text)
