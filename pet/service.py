@@ -235,7 +235,7 @@ class PetService:
     def _busy(self, today: str) -> list[dict]:
         """내 일정과 펫이 이미 넣어 둔 시간."""
         mine = [{"date": p["slot"]["date"], "time": p["slot"]["start"], "end_time": p["slot"]["end"]}
-                for p in self.store.plans + self.store.joys + self.store.vows if p["status"] == "active"]
+                for p in self.store.plans + self.store.joys + self.store.vows + self.store.tries if p["status"] == "active"]
         return self.notion.upcoming(today, joys.AHEAD) + mine
 
     def _log_joy(self, joy: dict, trigger: str, now: datetime) -> None:
@@ -713,8 +713,12 @@ class PetService:
             answer_item = {"kind": "trial", "emotion": emotion, "action": action,
                            "answer": answer, "after_seq": self.store.last_seq, "at": _stamp(now)}
             if answer == TRIAL_ANSWERS[0]:
+                latest = self.store.letters[-1] if self.store.letters else None
+                asked = ((latest or {}).get("question") or {}).get("action") == action
                 self._answered_letter(action, None, None)
-                return self.store.add_answer(answer_item)
+                saved = self.store.add_answer(answer_item)
+                text = self._schedule_try(saved, latest if asked else None, now)
+                return {**saved, "scheduled": text} if text else saved
             was_new, idea = self._next_idea(action)
             if was_new:  # 새 아이디어를 거절하면 그다음 새 아이디어를 낸다. 해 봤던 것으로 돌아가지 않는다.
                 saved = self.store.add_answer({**answer_item, "next": idea["name"] if idea else None})
@@ -730,6 +734,71 @@ class PetService:
             saved = self.store.add_answer({**answer_item, "next": pick["action"] if pick else None})
             self._answered_letter(action, pick and pick["action"], None)
             return {**saved, "next": {"action": pick["action"], "plan": pick_plan(pick, emotion)} if pick else None}
+
+    # ── 해 보기로 한 것을 일정에 넣기 ─────────────────────────────────
+    def _try_minutes(self, action: str) -> int:
+        """펫이 찾아 온 새로운 것이면 그때 정한 시간, 아니면 행동마다 정해 둔 시간."""
+        for record in reversed(self.store.records):
+            for idea in record.get("ideas") or []:
+                if idea["name"] == action and isinstance(idea.get("minutes"), int):
+                    return idea["minutes"]
+        return planner.MINUTES.get(action, 30)
+
+    def _schedule_try(self, trial: dict, letter: dict | None, now: datetime) -> str | None:
+        """[해 볼게]라고 하면 묻지 않고 가장 가까운 빈 시간에 넣는다. 못 넣으면 넣었다고 하지 않는다."""
+        if not self._can_write():
+            return None
+        today = now.date().isoformat()
+        at = vows.find_time(self._try_minutes(trial["action"]), self._busy(today), now)
+        if at is None or self.notion.status["schedule"] == "실패":
+            return None
+        name = talk(trial["action"])
+        try:
+            page_id = self.notion.add_entry(name, at["date"], at["start"], at["end"])
+        except NotionError:
+            return None
+        item = self.store.add_try({
+            "name": name, "action": trial["action"], "emotion": trial["emotion"], "trial_id": trial["id"],
+            "slot": at, "page_id": page_id, "status": "active", "at": _stamp(now)})
+        when_text = f"{joys.day_name(at['date'], today)} {planner.clock_word(at['start'])}"
+        text = f"{when_text}에 {josa(name, '을', '를')} 넣어 뒀어. {planner.ready(trial['action'])}"
+        decided = f"{when_text}에 {josa(name, '을', '를')} 넣었어."
+        noticed = "해 보겠다고 했으니 잊기 전에 빈 시간을 찾았어."
+        if letter:
+            self.store.update_letter(letter["id"], plan=text, decided=decided, noticed=noticed, plan_id=item["id"])
+        else:
+            self.store.add_letter({
+                "slot": "now", "kind": "try", "title": "방금 쓴 편지", "question": None, "saw": f"해 볼게, {name}",
+                "noticed": noticed, "decided": decided, "plan": text, "plan_id": item["id"],
+                "date": today, "at": _stamp(now), "read": False})
+        self._decide({
+            "trigger": "answer", "record_id": None, "choice": "해 보기 넣기", "candidates": [name], "decided_by": "agent",
+            "reason": f"내 답: 해 볼게. {decided}", "evidence_ids": [], "at": _stamp(now), "saw": f"해 볼게, {name}",
+            "noticed": noticed, "then": decided, "plan": text, "waiting": self._waiting_text()})
+        return text
+
+    def _undo_try(self, try_id: str, now: datetime) -> dict:
+        """[되돌리기]: 일정에서만 뺀다. 해 보기로 한 실험은 그대로 기다린다."""
+        item = next((t for t in self.store.tries if t["id"] == try_id), None)
+        if item is None or item["status"] != "active":
+            raise ValueError("plan_id: 되돌릴 일정이 없어요.")
+        if self.notion is not None:
+            try:
+                if self.notion.read_entry(item["page_id"]) is not None:
+                    self.notion.remove_entry(item["page_id"])
+            except NotionError as error:
+                raise ValueError(f"노션에서 빼지 못했어요. {error}") from None
+        self.store.update_try(try_id, status="undone", at=_stamp(now))
+        text = f"{josa(item['name'], '은', '는')} 일정에서 뺐어. 해 보기로 한 건 기억해 둘게."
+        latest = self.store.letters[-1] if self.store.letters else None
+        if latest and latest.get("plan_id") == try_id:
+            self.store.update_letter(latest["id"], plan=text, decided=f"{josa(item['name'], '은', '는')} 일정에서 뺐어.")
+        self._decide({
+            "trigger": "answer", "record_id": None, "choice": "해 보기 빼기", "candidates": [item["name"]],
+            "decided_by": "agent", "reason": "내 답: 되돌리기", "evidence_ids": [], "at": _stamp(now),
+            "saw": "내 답: 되돌리기", "noticed": "내가 되돌렸어.", "then": text, "plan": text,
+            "waiting": self._waiting_text()})
+        return {"text": text, "speech": planner.REST}
 
     def _answered_letter(self, action: str, following: str | None, say: str | None) -> None:
         """답한 질문이 편지에 다시 나오지 않게 한다. 다음 것이 있으면 그것을 묻는다."""
@@ -795,6 +864,9 @@ class PetService:
             trial = self._waiting(trial_id)
             outcome = {RESULT_GOOD: "good", RESULT_BAD: "bad"}.get(answer, "none")
             resolved = self._add_result(trial, outcome, None, now, text)
+            for item in self.store.tries:  # 결과를 들었으면 넣어 둔 일정은 끝난 것이다.
+                if item["trial_id"] == trial["id"] and item["status"] == "active":
+                    self.store.update_try(item["id"], status="done", at=_stamp(now))
             row = resolved["row"]
             change = self._revise(trial, outcome, now)
             return {"change": change, "outcome": outcome, "conclusion": row["conclusion"] if row else None,
@@ -1020,6 +1092,8 @@ class PetService:
                 return self._undo_joy(plan_id, now)
             if isinstance(plan_id, str) and plan_id.startswith("v"):
                 return self._undo_vow(plan_id, now)
+            if isinstance(plan_id, str) and plan_id.startswith("t"):
+                return self._undo_try(plan_id, now)
             plan = self._active_plan()
             if plan is None or plan["id"] != plan_id:
                 raise ValueError("plan_id: 되돌릴 일정이 없어요.")
@@ -1049,7 +1123,8 @@ class PetService:
         """최근 편지 10통(최근 것부터)과 안 읽은 수."""
         letters = list(reversed(self.store.letters))
         now = now or datetime.now()
-        active = {p["id"] for p in self.store.plans + self.store.joys + self.store.vows if p["status"] == "active"}
+        active = {p["id"] for p in self.store.plans + self.store.joys + self.store.vows + self.store.tries
+                  if p["status"] == "active"}
         for item in letters[:1]:  # 되돌리기는 가장 최근 편지에만 둔다.
             item["undoable"] = item.get("plan_id") in active and not item.get("question")
         return {"letters": letters[:10], "unread": sum(not item.get("read") for item in letters),

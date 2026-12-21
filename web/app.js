@@ -758,8 +758,10 @@ function renderQuestion(question, box = $("#question"), followup = false) {
     const saved = (await api("/api/answers/trial", { emotion, action, answer })).answer;
     box.replaceChildren();
     if (answer === "해 볼게") {
-      plan(`이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
+      // 빈 시간에 넣었으면 언제 넣었는지 알리고, 편지함에도 되돌리기가 생긴다.
+      plan(saved.scheduled || `이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
       say("좋아. 나도 옆에서 같이 할게.");
+      if (saved.scheduled) loadLetters().catch(() => {});
     } else if (saved.next) {
       // 펫이 그 행동을 빼고 다음 후보를 스스로 골랐다.
       plan(`${josa(talk(action), "은", "는")} 이번엔 빼기로 했어. ${saved.next.plan}`);
@@ -1292,6 +1294,10 @@ function renderLetterQuestion(letter, box) {
     const decide = async (action, answer) => {
       const saved = (await api("/api/answers/trial", { emotion: q.emotion, action, answer })).answer;
       if (answer === "해 볼게") {
+        if (saved.scheduled) {
+          await loadLetters();  // 넣은 때와 되돌리기가 적힌 편지로 바꿔 보여 준다.
+          return;
+        }
         letterAnswer(box, `이번엔 ${josa(talk(action), "을", "를")} 해 보기로 했어. 해 보고 나서 어땠는지 적어 볼래.`);
       } else if (saved.next) {
         letterAnswer(box, saved.next.say

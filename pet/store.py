@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 KINDS = ("records", "answers", "decisions")
-OPTIONAL_KINDS = ("letters", "plans", "joys", "vows")  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
+OPTIONAL_KINDS = ("letters", "plans", "joys", "vows", "tries")  # 나중에 생긴 칸. 예전 저장 파일에 없으면 빈 칸으로 시작한다.
 
 
 class StoreError(Exception):
@@ -180,6 +180,19 @@ class Store:
 
     def update_vow(self, vow_id: str, **changes) -> dict:
         return self._update("vows", vow_id, changes)
+
+    @property
+    def tries(self) -> list[dict]:
+        """해 보기로 한 것을 펫이 일정에 넣은 것."""
+        return self._copy("tries")
+
+    def add_try(self, item: dict) -> dict:
+        with self._lock:
+            number = len(self._data["tries"]) + 1
+            return self._append("tries", {**item, "id": f"t{number}"})
+
+    def update_try(self, try_id: str, **changes) -> dict:
+        return self._update("tries", try_id, changes)
 
     def _update(self, kind: str, item_id: str, changes: dict) -> dict:
         with self._lock:
